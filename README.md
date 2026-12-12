@@ -1,66 +1,48 @@
 # McTierList
 
-A Crystal PvP tier-list platform with a web dashboard and a Paper plugin for in-game testing.
+A multi-gamemode PvP tier-list platform with a web dashboard and a Paper plugin for in-game testing.
 
 ## Components
-- `web/`: Node.js + Express API, SQLite storage, and a responsive web dashboard.
-- `plugin/`: Paper plugin that allows authorized testers to submit player assessments from Minecraft.
+- web/: Node.js + Express API, SQLite storage, public leaderboards, player lookup, and admin review.
+- plugin/: Paper plugin with independent FIFO testing queues and active sessions per gamemode.
 
-## Tier scale
-The default Crystal PvP ladder is **HT1, LT1, HT2, LT2, HT3, LT3, HT4, LT4, HT5, LT5** (highest to lowest). A test submission is **pending review**; it does not change a player's public tier until an admin approves it.
+## Gamemodes and tiers
+Default modes: Crystal PvP, Sword PvP, Axe PvP, Mace PvP, UHC, Netherite Pot, SMP, and Bow PvP. Each has its own material icon identifier and independent tier ladder. The default ladder is HT1, LT1, HT2, LT2, HT3, LT3, HT4, LT4, HT5, LT5 (highest to lowest).
+
+Gamemodes are configured in plugin/src/main/resources/config.yml. The website currently exposes the same default mode catalog in web/server.js; add a matching entry there when adding a new mode. A player's result in one mode never overwrites another mode's tier.
 
 ## Requirements
 - Node.js 20+
 - Java 21+ and Maven
-- Paper 1.21.4+ (build against the Paper API; verify compatibility with your target server version)
+- Paper 1.21.4+
 
-## 1. Start the website/API
-```bash
-cd web
-cp .env.example .env
-npm install
-npm start
-```
-Set unique values for `API_KEY` and `ADMIN_TOKEN` in `.env`. Open http://localhost:3000. The staff review page is at http://localhost:3000/admin.html.
+## Website/API
+Run: cd web, copy .env.example to .env, npm install, npm start. Set API_KEY and ADMIN_TOKEN in .env. The staff review page is /admin.html. Use HTTPS and persistent storage in production.
 
-For production, put the service behind HTTPS and use a persistent volume for `data/`. Do not expose the API key or admin token in browser code.
+Database startup automatically migrates existing single-tier player records into the Crystal PvP tier table. Back up the SQLite database before upgrading.
 
-## 2. Build and install the plugin
-```bash
-cd plugin
-mvn package
-```
-Copy `target/McTierList-1.0.0.jar` into the Paper server's `plugins/` directory, restart, then edit `plugins/McTierList/config.yml`.
+## Plugin
+Run mvn package from plugin/. Install the generated JAR, restart Paper, then configure plugins/McTierList/config.yml with the website URL and matching API key.
 
-Set the API URL to your public HTTPS website/API URL and set the same `api-key` as the website's `API_KEY`. Restart after changing config.
-
-## 3. Give the tester rank access
-The plugin checks the permission `mctierlist.test`, not a hardcoded LuckPerms group name. Give that permission to your `tester` group:
-```
-/lp group tester permission set mctierlist.test true
-```
-This keeps rank membership managed by LuckPerms.
+Give the LuckPerms tester group access: /lp group tester permission set mctierlist.test true
 
 ## In-game workflow
-- `/tiertest start <player>` — start a test session (tester permission required).
-- `/tiertest submit <tier> [notes...]` — submit an assessment for review.
-- `/tiertest cancel` — cancel your active session.
-- `/tiertest reload` — reload plugin configuration (admin permission).
+- /tiertest request [gamemode] — join that mode's FIFO queue; defaults to crystal.
+- /tiertest queue [gamemode] — view that mode's active test and waiting list.
+- /tiertest next <gamemode> — start the next online player in that mode's queue.
+- /tiertest submit <tier> [notes...] — submit the active test for admin review.
+- /tiertest cancel — cancel your active test.
+- /tiertest reload — reload configuration (gamemode additions/removals require a restart).
 
-Tier values: `HT1 LT1 HT2 LT2 HT3 LT3 HT4 LT4 HT5 LT5`.
+Each mode has its own active test, so testers can work in different modes at the same time. Queue state is in memory and resets on server restart.
 
 ## API
-- `GET /api/health`
-- `GET /api/leaderboard`
-- `GET /api/players/:name`
-- `GET /api/tests/pending` — requires `Authorization: Bearer ADMIN_TOKEN`
-- `POST /api/tests` — requires `X-API-Key: API_KEY`; creates a pending assessment
-- `POST /api/tests/:id/approve` — requires admin token; applies the submitted tier
-- `POST /api/tests/:id/reject` — requires admin token
+- GET /api/health
+- GET /api/gamemodes
+- GET /api/leaderboard?gamemode=crystal
+- GET /api/players/:name — all ranked modes and approved history
+- GET /api/tests/pending — admin bearer token required
+- POST /api/tests — plugin API key required; body includes player, tester, gamemode, tier, and optional notes
+- POST /api/tests/:id/approve and /reject — admin bearer token required
 
-The plugin authenticates using the API key. The admin endpoints are intended for trusted administrators only.
-
-## Notes
-- This is an initial working MVP. It deliberately does not claim a universal Crystal PvP testing protocol; define match rules and evidence requirements with your tier-list staff.
-- Use a reverse proxy with HTTPS in production. Restrict access to the admin token and API key.
-- Back up `web/data/mctierlist.sqlite` regularly.
+Assessment submissions remain pending until approved. Only approved tests update the public leaderboard.
