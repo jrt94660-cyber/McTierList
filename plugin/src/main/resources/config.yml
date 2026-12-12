@@ -1,21 +1,46 @@
 api:
-  # Public base URL of your McTierList web service. Use HTTPS in production.
   base-url: "http://localhost:3000"
-  # Must match API_KEY in the web service environment. Keep this secret.
   api-key: "CHANGE-ME"
+
 testing:
   permission: "mctierlist.test"
-  allowed-tiers:
-    - HT1
-    - LT1
-    - HT2
-    - LT2
-    - HT3
-    - LT3
-    - HT4
-    - LT4
-    - HT5
-    - LT5
   max-notes-length: 500
+
+# Each gamemode has an independent queue, active test, tier ladder, and leaderboard.
+# Add or remove entries here. Keys are used in /tiertest request <gamemode>.
+gamemodes:
+  crystal:
+    display-name: "Crystal PvP"
+    icon: "END_CRYSTAL"
+    allowed-tiers: [HT1, LT1, HT2, LT2, HT3, LT3, HT4, LT4, HT5, LT5]
+  sword:
+    display-name: "Sword PvP"
+    icon: "DIAMOND_SWORD"
+    allowed-tiers: [HT1, LT1, HT2, LT2, HT3, LT3, HT4, LT4, HT5, LT5]
+  axe:
+    display-name: "Axe PvP"
+    icon: "NETHERITE_AXE"
+    allowed-tiers: [HT1, LT1, HT2, LT2, HT3, LT3, HT4, LT4, HT5, LT5]
+  mace:
+    display-name: "Mace PvP"
+    icon: "MACE"
+    allowed-tiers: [HT1, LT1, HT2, LT2, HT3, LT3, HT4, LT4, HT5, LT5]
+  uhc:
+    display-name: "UHC"
+    icon: "GOLDEN_APPLE"
+    allowed-tiers: [HT1, LT1, HT2, LT2, HT3, LT3, HT4, LT4, HT5, LT5]
+  netheritepot:
+    display-name: "Netherite Pot"
+    icon: "NETHERITE_CHESTPLATE"
+    allowed-tiers: [HT1, LT1, HT2, LT2, HT3, LT3, HT4, LT4, HT5, LT5]
+  smp:
+    display-name: "SMP"
+    icon: "DIAMOND_PICKAXE"
+    allowed-tiers: [HT1, LT1, HT2, LT2, HT3, LT3, HT4, LT4, HT5, LT5]
+  bow:
+    display-name: "Bow PvP"
+    icon: "BOW"
+    allowed-tiers: [HT1, LT1, HT2, LT2, HT3, LT3, HT4, LT4, HT5, LT5]
+
 messages:
   prefix: "&8[&bMcTierList&8] "
