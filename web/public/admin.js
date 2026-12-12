@@ -23,7 +23,7 @@ async function loadQueue(){
   }catch(error){status.textContent=error.message;queue.textContent="Could not load the review queue.";}
 }
 async function review(id,action,card){
-  try{const response=await fetch("/api/tests/"+id+"/"+action,{method:"POST",headers:authHeaders(),body:"{}"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Review failed");card.remove();status.textContent="Assessment "+action+"d.";if(!queue.children.length)queue.textContent="No pending assessments.";}
+  try{const response=await fetch("/api/tests/"+id+"/"+action,{method:"POST",headers:authHeaders(),body:"{}"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Review failed");card.remove();status.textContent="Assessment "+(action==="approve"?"approved.":"rejected.");if(!queue.children.length)queue.textContent="No pending assessments.";}
   catch(error){status.textContent=error.message;}
 }
 document.querySelector("#load").addEventListener("click",loadQueue);
