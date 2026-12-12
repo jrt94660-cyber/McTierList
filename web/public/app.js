@@ -1,36 +1,7 @@
-const tiers=["HT1","LT1","HT2","LT2","HT3","LT3","HT4","LT4","HT5","LT5"];
-const board=document.querySelector("#leaderboard");
-async function load(){
-  board.innerHTML='<p class="loading">Loading rankings…</p>';
-  try{
-    const response=await fetch("/api/leaderboard");
-    if(!response.ok)throw new Error("Could not load leaderboard");
-    const data=await response.json();
-    board.innerHTML="";
-    for(const tier of tiers){
-      const row=document.createElement("div");row.className="tier-row";
-      const label=document.createElement("div");label.className="tier-label";label.textContent=tier;
-      const names=document.createElement("div");names.className="tier-players";
-      const players=data.players.filter(p=>p.tier===tier);
-      if(!players.length){const empty=document.createElement("span");empty.className="empty";empty.textContent="No ranked players";names.append(empty);}
-      for(const player of players){const chip=document.createElement("span");chip.className="player";chip.textContent=player.name;names.append(chip);}
-      row.append(label,names);board.append(row);
-    }
-  }catch(error){board.textContent=error.message;}
-}
-document.querySelector("#refresh").addEventListener("click",load);
-document.querySelector("#searchBtn").addEventListener("click",searchPlayer);
-document.querySelector("#search").addEventListener("keydown",e=>{if(e.key==="Enter")searchPlayer();});
-async function searchPlayer(){
-  const name=document.querySelector("#search").value.trim();
-  const output=document.querySelector("#searchResult");
-  if(!/^[A-Za-z0-9_]{3,16}$/.test(name)){output.textContent="Enter a valid Minecraft username.";return;}
-  output.textContent="Searching…";
-  try{
-    const response=await fetch("/api/players/"+encodeURIComponent(name));
-    const data=await response.json();
-    if(!response.ok)throw new Error(data.error||"Player not found");
-    output.textContent=data.player.name+" — "+(data.player.tier||"Not ranked")+" · "+data.history.length+" approved test record(s)";
-  }catch(error){output.textContent=error.message;}
-}
-load();
+let modes=[],selectedMode="crystal";
+const board=document.querySelector("#leaderboard"),modeSelect=document.querySelector("#gamemode");
+async function loadModes(){const r=await fetch("/api/gamemodes");if(!r.ok)throw new Error("Could not load gamemodes");modes=(await r.json()).gamemodes;modeSelect.replaceChildren();for(const m of modes){const o=document.createElement("option");o.value=m.id;o.textContent=m.displayName;modeSelect.append(o);}modeSelect.value=selectedMode;}
+async function load(){board.innerHTML='<p class="loading">Loading rankings…</p>';try{const r=await fetch("/api/leaderboard?gamemode="+encodeURIComponent(selectedMode));if(!r.ok)throw new Error("Could not load leaderboard");const d=await r.json(),m=modes.find(x=>x.id===selectedMode);document.querySelector("#leaderboardTitle").textContent=(m?.displayName||selectedMode)+" leaderboard";board.replaceChildren();for(const tier of d.tiers){const row=document.createElement("div");row.className="tier-row";const label=document.createElement("div");label.className="tier-label";label.textContent=tier;const names=document.createElement("div");names.className="tier-players";const players=d.players.filter(p=>p.tier===tier);if(!players.length){const e=document.createElement("span");e.className="empty";e.textContent="No ranked players";names.append(e);}for(const p of players){const chip=document.createElement("span");chip.className="player";chip.textContent=p.name;names.append(chip);}row.append(label,names);board.append(row);}}catch(e){board.textContent=e.message;}}
+document.querySelector("#refresh").addEventListener("click",load);modeSelect.addEventListener("change",()=>{selectedMode=modeSelect.value;load();});document.querySelector("#searchBtn").addEventListener("click",searchPlayer);document.querySelector("#search").addEventListener("keydown",e=>{if(e.key==="Enter")searchPlayer();});
+async function searchPlayer(){const name=document.querySelector("#search").value.trim(),out=document.querySelector("#searchResult");if(!/^[A-Za-z0-9_]{3,16}$/.test(name)){out.textContent="Enter a valid Minecraft username.";return;}out.textContent="Searching…";try{const r=await fetch("/api/players/"+encodeURIComponent(name)),d=await r.json();if(!r.ok)throw new Error(d.error||"Player not found");const labels=d.player.tiers.map(t=>(modes.find(m=>m.id===t.gamemode)?.displayName||t.gamemode)+": "+t.tier);out.textContent=d.player.name+" — "+(labels.join(" · ")||"Not ranked")+" · "+d.history.length+" approved test record(s)";}catch(e){out.textContent=e.message;}}
+loadModes().then(load).catch(e=>{board.textContent=e.message;});
