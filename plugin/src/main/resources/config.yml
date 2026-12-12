@@ -1,0 +1,21 @@
+api:
+  # Public base URL of your McTierList web service. Use HTTPS in production.
+  base-url: "http://localhost:3000"
+  # Must match API_KEY in the web service environment. Keep this secret.
+  api-key: "CHANGE-ME"
+testing:
+  permission: "mctierlist.test"
+  allowed-tiers:
+    - HT1
+    - LT1
+    - HT2
+    - LT2
+    - HT3
+    - LT3
+    - HT4
+    - LT4
+    - HT5
+    - LT5
+  max-notes-length: 500
+messages:
+  prefix: "&8[&bMcTierList&8] "
