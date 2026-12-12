@@ -6,7 +6,8 @@ const fs=require("fs");
 const Database=require("better-sqlite3");
 
 const app=express(),port=Number(process.env.PORT||3000),apiKey=process.env.API_KEY,adminToken=process.env.ADMIN_TOKEN;
-if(!apiKey||!adminToken){console.error("Set API_KEY and ADMIN_TOKEN in your environment before starting.");process.exit(1);}
+if(!adminToken){console.error("Set ADMIN_TOKEN in your environment before starting.");process.exit(1);}
+if(!apiKey)console.warn("API_KEY is not set; plugin assessment submissions are publicly accepted. Keep ADMIN_TOKEN private.");
 const dbPath=path.resolve(process.env.DATABASE_PATH||"./data/mctierlist.sqlite");
 fs.mkdirSync(path.dirname(dbPath),{recursive:true});
 const db=new Database(dbPath);db.pragma("journal_mode = WAL");
@@ -41,7 +42,7 @@ const DEFAULT_MODES={
 };
 app.disable("x-powered-by");app.use(helmet({contentSecurityPolicy:false}));app.use(express.json({limit:"12kb"}));
 function bearer(req){const h=req.get("authorization")||"";return h.startsWith("Bearer ")?h.slice(7):"";}
-function requirePlugin(req,res,next){if(req.get("x-api-key")!==apiKey)return res.status(401).json({error:"Unauthorized plugin request"});next();}
+function requirePlugin(req,res,next){if(apiKey && req.get("x-api-key")!==apiKey)return res.status(401).json({error:"Unauthorized plugin request"});next();}
 function requireAdmin(req,res,next){if(bearer(req)!==adminToken)return res.status(401).json({error:"Unauthorized admin request"});next();}
 function cleanName(v){return typeof v==="string"&&/^[A-Za-z0-9_]{3,16}$/.test(v)?v:null;}
 function cleanMode(v){return typeof v==="string"&&/^[a-z0-9_-]{1,32}$/.test(v)?v.toLowerCase():"";}
