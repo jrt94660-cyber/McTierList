@@ -7,14 +7,14 @@ A multi-gamemode PvP tier-list platform with a web dashboard and a Paper plugin 
 - plugin/: Paper plugin with independent FIFO testing queues and active sessions per gamemode.
 
 ## Gamemodes and tiers
-Default modes: Crystal PvP, Sword PvP, Axe PvP, Mace PvP, UHC, Netherite Pot, SMP, and Bow PvP. Each has its own material icon identifier and independent tier ladder. The default ladder is HT1, LT1, HT2, LT2, HT3, LT3, HT4, LT4, HT5, LT5 (highest to lowest).
+Default modes: Crystal PvP, Sword PvP, Axe PvP, Mace PvP, Spear PvP, UHC, Netherite Pot, SMP, and Bow PvP. Each has its own material icon identifier and independent tier ladder. The default ladder is HT1, LT1, HT2, LT2, HT3, LT3, HT4, LT4, HT5, LT5 (highest to lowest).
 
 Gamemodes are configured in plugin/src/main/resources/config.yml. The website currently exposes the same default mode catalog in web/server.js; add a matching entry there when adding a new mode. A player's result in one mode never overwrites another mode's tier.
 
 ## Requirements
 - Node.js 20+
-- Java 21+ and Maven
-- Paper 1.21.4+
+- Java 21+ and Maven (the Paper 26.3 server itself requires Java 25)
+- Paper 1.21.4 through 26.3 (forward compatibility should be verified on each target build)
 
 ## Website/API
 Run: cd web, copy .env.example to .env, npm install, npm start. Set API_KEY and ADMIN_TOKEN in .env. The staff review page is /admin.html. Use HTTPS and persistent storage in production.
@@ -22,6 +22,8 @@ Run: cd web, copy .env.example to .env, npm install, npm start. Set API_KEY and 
 Database startup automatically migrates existing single-tier player records into the Crystal PvP tier table. Back up the SQLite database before upgrading.
 
 ## Plugin
+Version: 1.2.0. The plugin keeps `api-version: '1.21'` and Java 21 bytecode so it can retain compatibility with 1.21.x while targeting newer Paper servers through 26.3; Paper 26.3 servers must run on Java 25. Spear PvP is available as the `spear` gamemode with the `SPEAR` icon.
+
 Run mvn package from plugin/. Install the generated JAR, restart Paper, then configure plugins/McTierList/config.yml with the website URL and matching API key.
 
 Give the LuckPerms tester group access: /lp group tester permission set mctierlist.test true
