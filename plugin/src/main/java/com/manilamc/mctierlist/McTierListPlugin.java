@@ -288,7 +288,7 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
                 tester.sendMessage(color("&cThe player being tested disconnected. Moving to the next queue entry."));
                 sessions.remove(tester.getUniqueId());
                 activeTest = null;
-                startNext(tester);
+                getServer().getScheduler().runTask(this, () -> startNext(tester));
             } else {
                 activeTest = null;
             }
@@ -310,7 +310,7 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
     }
 
     private static String escape(String value) {
-        return value.replace("\\", "\\\\").replace("\\"", "\\\\"").replace("\\n", "\\\\n").replace("\\r", "\\\\r");
+        return value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r");
     }
 
     private static String color(String message) {
