@@ -21,7 +21,7 @@ cp .env.example .env
 npm install
 npm start
 ```
-Set unique values for `API_KEY` and `ADMIN_TOKEN` in `.env`. Open http://localhost:3000.
+Set unique values for `API_KEY` and `ADMIN_TOKEN` in `.env`. Open http://localhost:3000. The staff review page is at http://localhost:3000/admin.html.
 
 For production, put the service behind HTTPS and use a persistent volume for `data/`. Do not expose the API key or admin token in browser code.
 
