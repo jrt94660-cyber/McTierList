@@ -34,7 +34,7 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             new TierPlaceholderExpansion(this).register();
             getLogger().info("PlaceholderAPI expansion registered.");
-            getServer().getScheduler().runTaskTimerAsynchronously(this, () -> Bukkit.getOnlinePlayers().forEach(this::refreshTierCache), 20L, 1200L);
+            getServer().getScheduler().runTaskTimer(this, () -> Bukkit.getOnlinePlayers().forEach(this::refreshTierCache), 20L, 1200L);
         }
         getLogger().info("McTierList enabled with " + queues.size() + " gamemodes.");
     }
