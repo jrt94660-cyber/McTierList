@@ -21,13 +21,24 @@ public final class TierPlaceholderExpansion extends PlaceholderExpansion {
     @Override
     public String onRequest(OfflinePlayer player, @NotNull String params) {
         if (player == null || player.getUniqueId() == null) return "";
-        String[] parts = params.toLowerCase(Locale.ROOT).split("_", 2);
-        String key = parts[0];
-        String mode = parts.length > 1 ? parts[1] : "crystal";
+        String normalized = params.toLowerCase(Locale.ROOT);
+        String key;
+        String mode;
+        if (normalized.startsWith("tier_formatted_")) { key = "tierformatted"; mode = normalized.substring("tier_formatted_".length()); }
+        else if (normalized.equals("tier_formatted")) { key = "tierformatted"; mode = "crystal"; }
+        else if (normalized.startsWith("tier_item_")) { key = "item"; mode = normalized.substring("tier_item_".length()); }
+        else if (normalized.equals("tier_item")) { key = "item"; mode = "crystal"; }
+        else if (normalized.startsWith("has_tier_")) { key = "hastier"; mode = normalized.substring("has_tier_".length()); }
+        else if (normalized.equals("has_tier")) { key = "hastier"; mode = "crystal"; }
+        else {
+            String[] parts = normalized.split("_", 2);
+            key = parts[0];
+            mode = parts.length > 1 ? parts[1] : "crystal";
+        }
         String tier = plugin.getCachedTier(player.getUniqueId(), mode);
         return switch (key) {
             case "tier" -> tier;
-            case "tierformatted" -> tier.isBlank() ? "" : "&b" + tier;
+            case "tierformatted" -> tier.isBlank() ? "" : "§b" + tier;
             case "item" -> tier.isBlank() ? "" : plugin.getModeItem(mode);
             case "gamemode" -> tier.isBlank() ? "" : plugin.getModeDisplayName(mode);
             case "hastier" -> Boolean.toString(!tier.isBlank());
