@@ -29,7 +29,7 @@ jobs:
       - name: Upload plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: McTierList-1.1.0
+          name: McTierList-1.2.0
           path: plugin/target/McTierList-1.1.0.jar
           if-no-files-found: error
           retention-days: 30
