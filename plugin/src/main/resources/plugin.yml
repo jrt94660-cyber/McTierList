@@ -1,0 +1,18 @@
+name: McTierList
+version: 1.0.0
+main: com.manilamc.mctierlist.McTierListPlugin
+api-version: '1.21'
+author: ManilaMC
+description: Crystal PvP tier testing integration
+commands:
+  tiertest:
+    description: Manage Crystal PvP tier test sessions
+    usage: /tiertest <start|submit|cancel|reload>
+    aliases: [ctest]
+permissions:
+  mctierlist.test:
+    description: Allows a tester to conduct and submit tier tests
+    default: op
+  mctierlist.admin:
+    description: Allows McTierList configuration reload
+    default: op
