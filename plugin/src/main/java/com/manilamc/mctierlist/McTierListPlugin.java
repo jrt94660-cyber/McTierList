@@ -106,6 +106,7 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
 
     private void startNext(Player tester, String rawMode) {
         ModeQueue q=queue(rawMode,tester);if(q==null)return;String mode=normalizeMode(rawMode);
+        if(sessions.containsKey(tester.getUniqueId())){tester.sendMessage(color("&cYou already have an active test in another gamemode."));return;}
         if(q.active!=null){tester.sendMessage(color("&cA "+modeLabel(mode)+" test is already active."));return;}
         QueueEntry next=null;
         while(!q.waiting.isEmpty()){QueueEntry e=q.waiting.removeFirst();q.queued.remove(e.playerId);Player target=Bukkit.getPlayer(e.playerId);if(target==null||!target.isOnline()){notifyTesters(color("&cSkipped "+e.playerName+" (offline) in "+modeLabel(mode)+" queue."));continue;}next=e;break;}
