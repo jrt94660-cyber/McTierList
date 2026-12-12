@@ -8,6 +8,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.net.URI;
@@ -22,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class McTierListPlugin extends JavaPlugin implements Listener {
     private final Map<String, ModeQueue> queues = new HashMap<>();
     private final Map<UUID, TestSession> sessions = new ConcurrentHashMap<>();
+    private final Map<UUID, Map<String, String>> tierCache = new ConcurrentHashMap<>();
     private HttpClient http;
 
     @Override public void onEnable() {
@@ -29,6 +31,11 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
         http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
         getServer().getPluginManager().registerEvents(this, this);
         for (String mode : getConfig().getConfigurationSection("gamemodes").getKeys(false)) queues.put(mode.toLowerCase(Locale.ROOT), new ModeQueue());
+        if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+            new TierPlaceholderExpansion(this).register();
+            getLogger().info("PlaceholderAPI expansion registered.");
+            getServer().getScheduler().runTaskTimerAsynchronously(this, () -> Bukkit.getOnlinePlayers().forEach(this::refreshTierCache), 20L, 1200L);
+        }
         getLogger().info("McTierList enabled with " + queues.size() + " gamemodes.");
     }
 
@@ -155,7 +162,40 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
         tester.sendMessage(color("&eTest cancelled."));if(q!=null)startNext(tester,s.mode);
     }
 
+    @EventHandler public void onJoin(PlayerJoinEvent event) {
+        if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) refreshTierCache(event.getPlayer());
+    }
+
+    public String getCachedTier(UUID playerId, String gamemode) {
+        return tierCache.getOrDefault(playerId, Map.of()).getOrDefault(gamemode.toLowerCase(Locale.ROOT), "");
+    }
+
+    public String getModeItem(String gamemode) {
+        return getConfig().getString("gamemodes." + gamemode.toLowerCase(Locale.ROOT) + ".icon", "PAPER");
+    }
+
+    public String getModeDisplayName(String gamemode) {
+        return getConfig().getString("gamemodes." + gamemode.toLowerCase(Locale.ROOT) + ".display-name", gamemode);
+    }
+
+    private void refreshTierCache(Player player) {
+        String base = getConfig().getString("api.base-url", "").replaceAll("/+$", "");
+        if (base.isBlank()) return;
+        try {
+            HttpRequest request = HttpRequest.newBuilder(URI.create(base + "/api/players/" + player.getName()))
+                    .timeout(Duration.ofSeconds(8)).GET().build();
+            http.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).whenComplete((response, error) -> {
+                if (error != null || response.statusCode() != 200) return;
+                Map<String, String> found = new HashMap<>();
+                java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\\\\{[^{}]*?\\\"gamemode\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"[^{}]*?\\\"tier\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"[^{}]*?}").matcher(response.body());
+                while (matcher.find()) found.put(matcher.group(1).toLowerCase(Locale.ROOT), matcher.group(2).toUpperCase(Locale.ROOT));
+                if (!found.isEmpty()) tierCache.put(player.getUniqueId(), Map.copyOf(found));
+            });
+        } catch (IllegalArgumentException ignored) { }
+    }
+
     @EventHandler public void onQuit(PlayerQuitEvent event) {
+        tierCache.remove(event.getPlayer().getUniqueId());
         UUID id=event.getPlayer().getUniqueId();
         for(Map.Entry<String,ModeQueue> entry:queues.entrySet()){
             String mode=entry.getKey();ModeQueue q=entry.getValue();
