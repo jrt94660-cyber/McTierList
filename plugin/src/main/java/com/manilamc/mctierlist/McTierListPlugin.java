@@ -187,7 +187,7 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
             http.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).whenComplete((response, error) -> {
                 if (error != null || response.statusCode() != 200) return;
                 Map<String, String> found = new HashMap<>();
-                java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\\\\{[^{}]*?\\\"gamemode\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"[^{}]*?\\\"tier\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"[^{}]*?}").matcher(response.body());
+                java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\\{[^{}]*?\"gamemode\"\\s*:\\s*\"([^\"]+)\"[^{}]*?\"tier\"\\s*:\\s*\"([^\"]+)\"[^{}]*?}").matcher(response.body());
                 while (matcher.find()) found.put(matcher.group(1).toLowerCase(Locale.ROOT), matcher.group(2).toUpperCase(Locale.ROOT));
                 if (!found.isEmpty()) tierCache.put(player.getUniqueId(), Map.copyOf(found));
             });
