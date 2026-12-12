@@ -1,6 +1,6 @@
 api:
-  base-url: "http://localhost:3000"
-  api-key: "CHANGE-ME"
+  base-url: "" # Optional: set your hosted website URL to enable online sync.
+  api-key: "" # Optional: only needed if the website has API_KEY configured.
 
 testing:
   permission: "mctierlist.test"
