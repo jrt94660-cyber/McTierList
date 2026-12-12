@@ -22,9 +22,21 @@ Run: cd web, copy .env.example to .env, npm install, npm start. Set API_KEY and 
 Database startup automatically migrates existing single-tier player records into the Crystal PvP tier table. Back up the SQLite database before upgrading.
 
 ## Plugin
-Version: 1.2.0. The plugin keeps `api-version: '1.21'` and Java 21 bytecode so it can retain compatibility with 1.21.x while targeting newer Paper servers through 26.3; Paper 26.3 servers must run on Java 25. Spear PvP is available as the `spear` gamemode with the `SPEAR` icon.
+Version: 1.3.0. The plugin keeps `api-version: '1.21'` and Java 21 bytecode so it can retain compatibility with 1.21.x while targeting newer Paper servers through 26.3; Paper 26.3 servers must run on Java 25. Spear PvP is available as the `spear` gamemode with the `SPEAR` icon.
 
 Run mvn package from plugin/. Install the generated JAR, restart Paper, then configure plugins/McTierList/config.yml with the website URL and matching API key.
+
+### PlaceholderAPI
+PlaceholderAPI is optional (soft dependency). If installed, McTierList registers the `mctierlist` expansion and refreshes online players' approved tiers from the website API into a short-lived cache.
+
+Placeholders (append a gamemode key such as `crystal`, `sword`, `axe`, `mace`, `spear`, `uhc`, `netheritepot`, `smp`, or `bow` to query that mode):
+- `%mctierlist_tier%` / `%mctierlist_tier_crystal%` — tier (defaults to Crystal PvP).
+- `%mctierlist_tier_formatted%` / `%mctierlist_tier_formatted_spear%` — tier with a blue legacy color code.
+- `%mctierlist_tier_item%` / `%mctierlist_tier_item_spear%` — Bukkit material name for the mode's item icon (for example, `SPEAR`).
+- `%mctierlist_gamemode%` / `%mctierlist_gamemode_spear%` — gamemode display name.
+- `%mctierlist_has_tier%` / `%mctierlist_has_tier_spear%` — `true` or `false`.
+
+These placeholders expose text/material identifiers; PlaceholderAPI text alone cannot render an actual item texture in a normal text scoreboard. The website leaderboard renders the corresponding Minecraft item texture beside each tier.
 
 Give the LuckPerms tester group access: /lp group tester permission set mctierlist.test true
 
