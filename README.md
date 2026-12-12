@@ -24,7 +24,7 @@ Database startup automatically migrates existing single-tier player records into
 ## Plugin
 Version: 1.3.0. The plugin keeps `api-version: '1.21'` and Java 21 bytecode so it can retain compatibility with 1.21.x while targeting newer Paper servers through 26.3; Paper 26.3 servers must run on Java 25. Spear PvP is available as the `spear` gamemode with the `SPEAR` icon.
 
-Run mvn package from plugin/. Install the generated JAR, restart Paper, then configure plugins/McTierList/config.yml with the website URL and matching API key.
+Run mvn package from plugin/. Install the generated JAR, restart Paper, then configure plugins/McTierList/config.yml with the website URL. The API key is optional: leave it blank if the website is running without API_KEY, or enter the matching key if the website has API_KEY configured. Leave api.base-url blank to run the in-game queues without online website syncing; submitted results will not reach the website in that mode.
 
 ### PlaceholderAPI
 PlaceholderAPI is optional (soft dependency). If installed, McTierList registers the `mctierlist` expansion and refreshes online players' approved tiers from the website API into a short-lived cache.
@@ -56,7 +56,7 @@ Each mode has its own active test, so testers can work in different modes at the
 - GET /api/leaderboard?gamemode=crystal
 - GET /api/players/:name — all ranked modes and approved history
 - GET /api/tests/pending — admin bearer token required
-- POST /api/tests — plugin API key required; body includes player, tester, gamemode, tier, and optional notes
+- POST /api/tests — API key required only when the server is configured with API_KEY; body includes player, tester, gamemode, tier, and optional notes
 - POST /api/tests/:id/approve and /reject — admin bearer token required
 
 Assessment submissions remain pending until approved. Only approved tests update the public leaderboard.
