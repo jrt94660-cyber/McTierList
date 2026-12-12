@@ -16,308 +16,161 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayDeque;
-import java.util.HashSet;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class McTierListPlugin extends JavaPlugin implements Listener {
-    private final ArrayDeque<QueueEntry> waiting = new ArrayDeque<>();
-    private final Set<UUID> queued = new HashSet<>();
+    private final Map<String, ModeQueue> queues = new HashMap<>();
     private final Map<UUID, TestSession> sessions = new ConcurrentHashMap<>();
     private HttpClient http;
-    private ActiveTest activeTest;
 
-    @Override
-    public void onEnable() {
+    @Override public void onEnable() {
         saveDefaultConfig();
         http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
         getServer().getPluginManager().registerEvents(this, this);
-        getLogger().info("McTierList enabled. Tester permission: " + getConfig().getString("testing.permission", "mctierlist.test"));
+        for (String mode : getConfig().getConfigurationSection("gamemodes").getKeys(false)) queues.put(mode.toLowerCase(Locale.ROOT), new ModeQueue());
+        getLogger().info("McTierList enabled with " + queues.size() + " gamemodes.");
     }
 
-    @Override
-    public void onDisable() {
-        waiting.clear();
-        queued.clear();
-        sessions.clear();
-        activeTest = null;
-    }
+    @Override public void onDisable() { queues.clear(); sessions.clear(); }
 
-    @Override
-    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+    @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0) {
-            sender.sendMessage(color("&bMcTierList &7» &f/tiertest request"));
-            sender.sendMessage(color("&bMcTierList &7» &f/tiertest queue"));
+            sender.sendMessage(color("&bMcTierList &7» &f/tiertest request [gamemode]"));
+            sender.sendMessage(color("&bMcTierList &7» &f/tiertest queue [gamemode]"));
             if (sender.hasPermission(getTesterPermission())) {
-                sender.sendMessage(color("&bMcTierList &7» &f/tiertest next"));
+                sender.sendMessage(color("&bMcTierList &7» &f/tiertest next <gamemode>"));
                 sender.sendMessage(color("&bMcTierList &7» &f/tiertest submit <tier> [notes...]"));
                 sender.sendMessage(color("&bMcTierList &7» &f/tiertest cancel"));
             }
             return true;
         }
-
         String sub = args[0].toLowerCase(Locale.ROOT);
         if (sub.equals("reload")) {
-            if (!sender.hasPermission("mctierlist.admin")) {
-                sender.sendMessage(color("&cYou do not have permission."));
-                return true;
-            }
+            if (!sender.hasPermission("mctierlist.admin")) { sender.sendMessage(color("&cNo permission.")); return true; }
             reloadConfig();
-            sender.sendMessage(color("&aMcTierList configuration reloaded."));
+            sender.sendMessage(color("&aConfiguration reloaded. Restart required to apply gamemode changes."));
             return true;
         }
-
-        if (!(sender instanceof Player player)) {
-            sender.sendMessage("Only players can use this command.");
-            return true;
-        }
-
+        if (!(sender instanceof Player player)) { sender.sendMessage("Only players can use this command."); return true; }
         switch (sub) {
-            case "request" -> requestTest(player);
-            case "queue" -> showQueue(player);
-            case "next" -> {
-                if (!requireTester(player)) return true;
-                startNext(player);
-            }
-            case "submit" -> {
-                if (!requireTester(player)) return true;
-                submitTest(player, args);
-            }
-            case "cancel" -> {
-                if (!requireTester(player)) return true;
-                cancelTest(player);
-            }
+            case "request" -> requestTest(player, args.length > 1 ? args[1] : "crystal");
+            case "queue" -> showQueue(player, args.length > 1 ? args[1] : "crystal");
+            case "next" -> { if (requireTester(player)) { if (args.length < 2) player.sendMessage(color("&cUsage: /tiertest next <gamemode>")); else startNext(player, args[1]); } }
+            case "submit" -> { if (requireTester(player)) submitTest(player, args); }
+            case "cancel" -> { if (requireTester(player)) cancelTest(player); }
             default -> player.sendMessage(color("&cUsage: /tiertest <request|queue|next|submit|cancel|reload>"));
         }
         return true;
     }
 
-    private String getTesterPermission() {
-        return getConfig().getString("testing.permission", "mctierlist.test");
+    private String getTesterPermission() { return getConfig().getString("testing.permission", "mctierlist.test"); }
+    private boolean requireTester(Player p) {
+        if (p.hasPermission(getTesterPermission())) return true;
+        p.sendMessage(color("&cYou need tester permission to use that command.")); return false;
+    }
+    private String normalizeMode(String raw) { return raw.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_-]", ""); }
+    private String modeLabel(String mode) { return getConfig().getString("gamemodes." + mode + ".display-name", mode); }
+    private ModeQueue queue(String raw, Player player) {
+        String mode = normalizeMode(raw);
+        ModeQueue q = queues.get(mode);
+        if (q == null) player.sendMessage(color("&cUnknown gamemode. Available: &f" + String.join(", ", queues.keySet())));
+        return q;
     }
 
-    private boolean requireTester(Player player) {
-        if (!player.hasPermission(getTesterPermission())) {
-            player.sendMessage(color("&cYou need the tester rank to use that command."));
-            return false;
-        }
-        return true;
+    private void requestTest(Player p, String rawMode) {
+        ModeQueue q = queue(rawMode, p); if (q == null) return;
+        String mode = normalizeMode(rawMode); UUID id = p.getUniqueId();
+        if (q.active != null && q.active.playerId.equals(id)) { p.sendMessage(color("&eYou are already being tested in " + modeLabel(mode) + ".")); return; }
+        if (q.queued.contains(id)) { p.sendMessage(color("&eAlready queued for " + modeLabel(mode) + ". Position: &f" + position(q,id))); return; }
+        q.waiting.addLast(new QueueEntry(id,p.getName())); q.queued.add(id);
+        p.sendMessage(color("&aJoined the " + modeLabel(mode) + " testing queue. Position: &f" + position(q,id)));
+        notifyQueuePositions(mode,q); notifyTesters(color("&b"+p.getName()+" &7joined the "+modeLabel(mode)+" queue."));
     }
 
-    private void requestTest(Player player) {
-        if (activeTest != null && activeTest.playerId().equals(player.getUniqueId())) {
-            player.sendMessage(color("&eYou are already being tested."));
-            return;
-        }
-        if (queued.contains(player.getUniqueId())) {
-            player.sendMessage(color("&eYou are already in the testing queue. Your position: &f" + getQueuePosition(player.getUniqueId())));
-            return;
-        }
-        waiting.addLast(new QueueEntry(player.getUniqueId(), player.getName()));
-        queued.add(player.getUniqueId());
-        player.sendMessage(color("&aYou have joined the Crystal PvP testing queue. Position: &f" + getQueuePosition(player.getUniqueId())));
-        notifyQueuePositions();
-        notifyTesters(color("&b" + player.getName() + " &7joined the testing queue."));
-    }
-
-    private void showQueue(Player viewer) {
-        viewer.sendMessage(color("&8&m--------&r &bMcTierList Queue &8&m--------"));
-        if (activeTest != null) {
-            Player current = Bukkit.getPlayer(activeTest.playerId());
-            String name = current != null ? current.getName() : activeTest.playerName();
-            viewer.sendMessage(color("&aNow testing: &f" + name + " &7(Tester: " + activeTest.testerName() + ")"));
-        } else {
-            viewer.sendMessage(color("&7No player is currently being tested."));
-        }
-        if (waiting.isEmpty()) {
-            viewer.sendMessage(color("&7No players are waiting."));
-        } else {
-            int position = 1;
-            for (QueueEntry entry : waiting) {
-                boolean online = Bukkit.getPlayer(entry.playerId()) != null;
-                viewer.sendMessage(color("&e" + position++ + ". &f" + entry.playerName() + (online ? "" : " &c(offline - will be skipped)")));
-            }
-        }
+    private void showQueue(Player viewer, String rawMode) {
+        ModeQueue q = queue(rawMode,viewer); if(q==null)return; String mode=normalizeMode(rawMode);
+        viewer.sendMessage(color("&8&m--------&r &b"+modeLabel(mode)+" Queue &8&m--------"));
+        if(q.active==null)viewer.sendMessage(color("&7No active test."));
+        else viewer.sendMessage(color("&aNow testing: &f"+q.active.playerName+" &7(Tester: "+q.active.testerName+")"));
+        if(q.waiting.isEmpty())viewer.sendMessage(color("&7No players waiting."));
+        int i=1; for(QueueEntry e:q.waiting)viewer.sendMessage(color("&e"+(i++)+". &f"+e.playerName+(Bukkit.getPlayer(e.playerId)==null?" &c(offline - skipped next)":"")));
         viewer.sendMessage(color("&8&m-------------------------------"));
     }
 
-    private int getQueuePosition(UUID playerId) {
-        int position = 1;
-        for (QueueEntry entry : waiting) {
-            if (entry.playerId().equals(playerId)) return position;
-            position++;
-        }
-        return -1;
+    private int position(ModeQueue q, UUID id) { int i=1; for(QueueEntry e:q.waiting){if(e.playerId.equals(id))return i;i++;}return -1; }
+    private void notifyQueuePositions(String mode, ModeQueue q) {
+        int i=1; for(QueueEntry e:q.waiting){Player p=Bukkit.getPlayer(e.playerId);if(p!=null)p.sendMessage(color("&e"+modeLabel(mode)+" queue position: &f"+i));i++;}
+    }
+    private void notifyTesters(String message) { for(Player p:Bukkit.getOnlinePlayers())if(p.hasPermission(getTesterPermission()))p.sendMessage(message); }
+
+    private void startNext(Player tester, String rawMode) {
+        ModeQueue q=queue(rawMode,tester);if(q==null)return;String mode=normalizeMode(rawMode);
+        if(q.active!=null){tester.sendMessage(color("&cA "+modeLabel(mode)+" test is already active."));return;}
+        QueueEntry next=null;
+        while(!q.waiting.isEmpty()){QueueEntry e=q.waiting.removeFirst();q.queued.remove(e.playerId);Player target=Bukkit.getPlayer(e.playerId);if(target==null||!target.isOnline()){notifyTesters(color("&cSkipped "+e.playerName+" (offline) in "+modeLabel(mode)+" queue."));continue;}next=e;break;}
+        if(next==null){tester.sendMessage(color("&eNo online players are waiting for "+modeLabel(mode)+"."));notifyQueuePositions(mode,q);return;}
+        Player target=Bukkit.getPlayer(next.playerId);
+        q.active=new ActiveTest(tester.getUniqueId(),tester.getName(),next.playerId,next.playerName);
+        sessions.put(tester.getUniqueId(),new TestSession(mode,next.playerId,next.playerName));
+        tester.sendMessage(color("&aTesting &f"+target.getName()+" &ain "+modeLabel(mode)+"."));
+        target.sendMessage(color("&bYour "+modeLabel(mode)+" test is starting. Tester: &f"+tester.getName()));
+        notifyTesters(color("&b"+target.getName()+" &7is being tested for "+modeLabel(mode)+" by &f"+tester.getName()+"&7."));
+        notifyQueuePositions(mode,q);
     }
 
-    private void notifyQueuePositions() {
-        int position = 1;
-        for (QueueEntry entry : waiting) {
-            Player player = Bukkit.getPlayer(entry.playerId());
-            if (player != null) player.sendMessage(color("&eTesting queue position: &f" + position));
-            position++;
-        }
+    private void submitTest(Player tester,String[] args) {
+        TestSession s=sessions.get(tester.getUniqueId());if(s==null){tester.sendMessage(color("&cNo active test. Use /tiertest next <gamemode>."));return;}
+        if(args.length<2){tester.sendMessage(color("&cUsage: /tiertest submit <tier> [notes...]"));return;}
+        List<String> tiers=getConfig().getStringList("gamemodes."+s.mode+".allowed-tiers");
+        String tier=args[1].toUpperCase(Locale.ROOT);if(!tiers.contains(tier)){tester.sendMessage(color("&cInvalid tier for "+modeLabel(s.mode)+". Allowed: "+String.join(", ",tiers)));return;}
+        String notes=args.length>2?String.join(" ",Arrays.copyOfRange(args,2,args.length)):"";
+        int max=Math.max(0,getConfig().getInt("testing.max-notes-length",500));if(notes.length()>max)notes=notes.substring(0,max);
+        String body="{\"player\":\""+escape(s.playerName)+"\",\"tester\":\""+escape(tester.getName())+"\",\"gamemode\":\""+escape(s.mode)+"\",\"tier\":\""+tier+"\",\"notes\":\""+escape(notes)+"\"}";
+        ModeQueue q=queues.get(s.mode);if(q!=null)q.active=null;sessions.remove(tester.getUniqueId());
+        Player target=Bukkit.getPlayer(s.playerId);if(target!=null)target.sendMessage(color("&aYour "+modeLabel(s.mode)+" test is complete. Result pending admin review."));
+        tester.sendMessage(color("&eSubmitting "+modeLabel(s.mode)+" assessment..."));sendAssessment(tester,body);
+        if(q!=null)startNext(tester,s.mode);
     }
 
-    private void notifyTesters(String message) {
-        for (Player online : Bukkit.getOnlinePlayers()) {
-            if (online.hasPermission(getTesterPermission())) online.sendMessage(message);
-        }
-    }
-
-    private void startNext(Player tester) {
-        if (activeTest != null) {
-            tester.sendMessage(color("&cA player is already being tested by " + activeTest.testerName() + "."));
-            return;
-        }
-        QueueEntry next = null;
-        while (!waiting.isEmpty()) {
-            QueueEntry candidate = waiting.removeFirst();
-            queued.remove(candidate.playerId());
-            Player target = Bukkit.getPlayer(candidate.playerId());
-            if (target == null || !target.isOnline()) {
-                notifyTesters(color("&cSkipped " + candidate.playerName() + " because they are offline."));
-                continue;
-            }
-            next = candidate;
-            break;
-        }
-        if (next == null) {
-            tester.sendMessage(color("&eThere are no online players waiting to be tested."));
-            notifyQueuePositions();
-            return;
-        }
-        Player target = Bukkit.getPlayer(next.playerId());
-        activeTest = new ActiveTest(tester.getUniqueId(), tester.getName(), next.playerId(), next.playerName());
-        sessions.put(tester.getUniqueId(), new TestSession(next.playerId(), next.playerName()));
-        tester.sendMessage(color("&aYou are now testing &f" + target.getName() + "&a."));
-        target.sendMessage(color("&bYour Crystal PvP test is starting. Tester: &f" + tester.getName()));
-        for (QueueEntry entry : waiting) {
-            Player waitingPlayer = Bukkit.getPlayer(entry.playerId());
-            if (waitingPlayer != null) waitingPlayer.sendMessage(color("&e" + target.getName() + " is being tested now. You are still in the queue at position &f" + getQueuePosition(entry.playerId()) + "&e."));
-        }
-        notifyTesters(color("&b" + target.getName() + " &7is now being tested by &f" + tester.getName() + "&7."));
-        notifyQueuePositions();
-    }
-
-    private void submitTest(Player tester, String[] args) {
-        TestSession session = sessions.get(tester.getUniqueId());
-        if (session == null || activeTest == null || !activeTest.testerId().equals(tester.getUniqueId())) {
-            tester.sendMessage(color("&cYou do not have an active test. Use /tiertest next."));
-            return;
-        }
-        if (args.length < 2) {
-            tester.sendMessage(color("&cUsage: /tiertest submit <tier> [notes...]"));
-            return;
-        }
-        String tier = args[1].toUpperCase(Locale.ROOT);
-        if (!getConfig().getStringList("testing.allowed-tiers").contains(tier)) {
-            tester.sendMessage(color("&cInvalid tier. Use HT1, LT1, HT2, LT2, HT3, LT3, HT4, LT4, HT5, or LT5."));
-            return;
-        }
-        String notes = args.length > 2 ? String.join(" ", java.util.Arrays.copyOfRange(args, 2, args.length)) : "";
-        int max = Math.max(0, getConfig().getInt("testing.max-notes-length", 500));
-        if (notes.length() > max) notes = notes.substring(0, max);
-        String body = "{\\"player\\":\\"" + escape(session.playerName()) + "\\",\\"tester\\":\\"" + escape(tester.getName()) + "\\",\\"tier\\":\\"" + tier + "\\",\\"notes\\":\\"" + escape(notes) + "\\"}";
-        Player target = Bukkit.getPlayer(session.playerId());
-        if (target != null) target.sendMessage(color("&aYour test has been completed. The result is pending admin review."));
-        sessions.remove(tester.getUniqueId());
-        activeTest = null;
-        tester.sendMessage(color("&eSubmitting assessment for admin review..."));
-        sendAssessment(tester, body);
-        startNext(tester);
-    }
-
-    private void sendAssessment(Player tester, String body) {
-        String base = getConfig().getString("api.base-url", "").replaceAll("/+$", "");
-        String key = getConfig().getString("api.api-key", "");
-        if (base.isBlank() || key.isBlank() || key.equals("CHANGE-ME")) {
-            tester.sendMessage(color("&cMcTierList API is not configured. Contact an administrator."));
-            return;
-        }
-        HttpRequest request;
+    private void sendAssessment(Player tester,String body) {
+        String base=getConfig().getString("api.base-url","").replaceAll("/+$","");String key=getConfig().getString("api.api-key","");
+        if(base.isBlank()||key.isBlank()||key.equals("CHANGE-ME")){tester.sendMessage(color("&cMcTierList API is not configured."));return;}
         try {
-            request = HttpRequest.newBuilder(URI.create(base + "/api/tests"))
-                    .timeout(Duration.ofSeconds(10))
-                    .header("Content-Type", "application/json")
-                    .header("X-API-Key", key)
-                    .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
-                    .build();
-        } catch (IllegalArgumentException ex) {
-            tester.sendMessage(color("&cInvalid API URL in McTierList config."));
-            return;
-        }
-        http.sendAsync(request, HttpResponse.BodyHandlers.ofString())
-                .whenComplete((response, error) -> getServer().getScheduler().runTask(this, () -> {
-                    if (!tester.isOnline()) return;
-                    if (error != null) {
-                        tester.sendMessage(color("&cCould not reach McTierList API. Check the server console."));
-                        getLogger().warning("Assessment request failed: " + error.getMessage());
-                    } else if (response.statusCode() == 201) {
-                        tester.sendMessage(color("&aAssessment submitted. It will appear publicly after admin approval."));
-                    } else {
-                        tester.sendMessage(color("&cAssessment rejected by API (HTTP " + response.statusCode() + ")."));
-                        getLogger().warning("API response: " + response.body());
-                    }
-                }));
+            HttpRequest request=HttpRequest.newBuilder(URI.create(base+"/api/tests")).timeout(Duration.ofSeconds(10)).header("Content-Type","application/json").header("X-API-Key",key).POST(HttpRequest.BodyPublishers.ofString(body,StandardCharsets.UTF_8)).build();
+            http.sendAsync(request,HttpResponse.BodyHandlers.ofString()).whenComplete((response,error)->getServer().getScheduler().runTask(this,()->{
+                if(!tester.isOnline())return;if(error!=null){tester.sendMessage(color("&cCould not reach McTierList API."));getLogger().warning("Assessment request failed: "+error.getMessage());}
+                else if(response.statusCode()==201)tester.sendMessage(color("&aAssessment submitted for admin review."));
+                else{tester.sendMessage(color("&cAPI rejected assessment (HTTP "+response.statusCode()+")."));getLogger().warning("API response: "+response.body());}
+            }));
+        } catch(IllegalArgumentException ex){tester.sendMessage(color("&cInvalid API URL in config."));}
     }
 
     private void cancelTest(Player tester) {
-        TestSession session = sessions.remove(tester.getUniqueId());
-        if (session == null || activeTest == null || !activeTest.testerId().equals(tester.getUniqueId())) {
-            tester.sendMessage(color("&cYou do not have an active test."));
-            return;
-        }
-        activeTest = null;
-        Player target = Bukkit.getPlayer(session.playerId());
-        if (target != null) target.sendMessage(color("&cYour test was cancelled. Please request another test later."));
-        tester.sendMessage(color("&eTest cancelled."));
-        startNext(tester);
+        TestSession s=sessions.remove(tester.getUniqueId());if(s==null){tester.sendMessage(color("&cNo active test."));return;}
+        ModeQueue q=queues.get(s.mode);if(q!=null)q.active=null;Player target=Bukkit.getPlayer(s.playerId);
+        if(target!=null)target.sendMessage(color("&cYour "+modeLabel(s.mode)+" test was cancelled."));
+        tester.sendMessage(color("&eTest cancelled."));if(q!=null)startNext(tester,s.mode);
     }
 
-    @EventHandler
-    public void onQuit(PlayerQuitEvent event) {
-        UUID quitter = event.getPlayer().getUniqueId();
-        if (activeTest != null && activeTest.playerId().equals(quitter)) {
-            Player tester = Bukkit.getPlayer(activeTest.testerId());
-            if (tester != null) {
-                tester.sendMessage(color("&cThe player being tested disconnected. Moving to the next queue entry."));
-                sessions.remove(tester.getUniqueId());
-                activeTest = null;
-                getServer().getScheduler().runTask(this, () -> startNext(tester));
-            } else {
-                activeTest = null;
+    @EventHandler public void onQuit(PlayerQuitEvent event) {
+        UUID id=event.getPlayer().getUniqueId();
+        for(Map.Entry<String,ModeQueue> entry:queues.entrySet()){
+            String mode=entry.getKey();ModeQueue q=entry.getValue();
+            if(q.active!=null&&q.active.playerId.equals(id)){
+                ActiveTest a=q.active;q.active=null;sessions.remove(a.testerId);Player tester=Bukkit.getPlayer(a.testerId);
+                if(tester!=null){tester.sendMessage(color("&cPlayer disconnected. Advancing "+modeLabel(mode)+" queue."));Bukkit.getScheduler().runTask(this,()->startNext(tester,mode));}
+            } else if(q.active!=null&&q.active.testerId.equals(id)){
+                ActiveTest a=q.active;q.active=null;sessions.remove(id);Player target=Bukkit.getPlayer(a.playerId);
+                if(target!=null&&!q.queued.contains(target.getUniqueId())){q.waiting.addFirst(new QueueEntry(target.getUniqueId(),target.getName()));q.queued.add(target.getUniqueId());target.sendMessage(color("&eTester disconnected. Returned to front of "+modeLabel(mode)+" queue."));}
             }
-        } else if (activeTest != null && activeTest.testerId().equals(quitter)) {
-            ActiveTest previous = activeTest;
-            activeTest = null;
-            sessions.remove(quitter);
-            Player target = Bukkit.getPlayer(previous.playerId());
-            if (target != null && !queued.contains(target.getUniqueId())) {
-                waiting.addFirst(new QueueEntry(target.getUniqueId(), target.getName()));
-                queued.add(target.getUniqueId());
-                target.sendMessage(color("&eYour tester disconnected. You have been returned to the front of the queue."));
-            }
-            notifyTesters(color("&cThe tester disconnected. The active player was returned to the queue."));
+            q.waiting.removeIf(e->e.playerId.equals(id));q.queued.remove(id);notifyQueuePositions(mode,q);
         }
-        waiting.removeIf(entry -> entry.playerId().equals(quitter));
-        queued.remove(quitter);
-        notifyQueuePositions();
     }
-
-    private static String escape(String value) {
-        return value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r");
-    }
-
-    private static String color(String message) {
-        return ChatColor.translateAlternateColorCodes('&', message);
-    }
-
-    private record QueueEntry(UUID playerId, String playerName) {}
-    private record TestSession(UUID playerId, String playerName) {}
-    private record ActiveTest(UUID testerId, String testerName, UUID playerId, String playerName) {}
+    private static String escape(String s){return s.replace("\\","\\\\").replace("\"","\\\"").replace("\n","\\n").replace("\r","\\r");}
+    private static String color(String s){return ChatColor.translateAlternateColorCodes('&',s);}
+    private static final class ModeQueue { final ArrayDeque<QueueEntry> waiting=new ArrayDeque<>();final Set<UUID> queued=new HashSet<>();ActiveTest active; }
+    private record QueueEntry(UUID playerId,String playerName){}
+    private record TestSession(String mode,UUID playerId,String playerName){}
+    private record ActiveTest(UUID testerId,String testerName,UUID playerId,String playerName){}
 }
