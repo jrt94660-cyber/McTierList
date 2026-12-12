@@ -40,7 +40,7 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
             sender.sendMessage(color("&bMcTierList &7» &f/tiertest queue [gamemode]"));
             if (sender.hasPermission(getTesterPermission())) {
                 sender.sendMessage(color("&bMcTierList &7» &f/tiertest next <gamemode>"));
-                sender.sendMessage(color("&bMcTierList &7» &f/tiertest submit <tier> [notes...]"));
+                sender.sendMessage(color("&bMcTierList &7» &f/tiertest submit <player> <tier> [notes...]"));
                 sender.sendMessage(color("&bMcTierList &7» &f/tiertest cancel"));
             }
             return true;
@@ -122,10 +122,11 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
 
     private void submitTest(Player tester,String[] args) {
         TestSession s=sessions.get(tester.getUniqueId());if(s==null){tester.sendMessage(color("&cNo active test. Use /tiertest next <gamemode>."));return;}
-        if(args.length<2){tester.sendMessage(color("&cUsage: /tiertest submit <tier> [notes...]"));return;}
+        if(args.length<3){tester.sendMessage(color("&cUsage: /tiertest submit <player> <tier> [notes...]"));return;}
+        if(!args[1].equalsIgnoreCase(s.playerName)){tester.sendMessage(color("&cYou are currently testing &f"+s.playerName+"&c. Use that exact player name."));return;}
         List<String> tiers=getConfig().getStringList("gamemodes."+s.mode+".allowed-tiers");
-        String tier=args[1].toUpperCase(Locale.ROOT);if(!tiers.contains(tier)){tester.sendMessage(color("&cInvalid tier for "+modeLabel(s.mode)+". Allowed: "+String.join(", ",tiers)));return;}
-        String notes=args.length>2?String.join(" ",Arrays.copyOfRange(args,2,args.length)):"";
+        String tier=args[2].toUpperCase(Locale.ROOT);if(!tiers.contains(tier)){tester.sendMessage(color("&cInvalid tier for "+modeLabel(s.mode)+". Allowed: "+String.join(", ",tiers)));return;}
+        String notes=args.length>3?String.join(" ",Arrays.copyOfRange(args,3,args.length)):"";
         int max=Math.max(0,getConfig().getInt("testing.max-notes-length",500));if(notes.length()>max)notes=notes.substring(0,max);
         String body="{\"player\":\""+escape(s.playerName)+"\",\"tester\":\""+escape(tester.getName())+"\",\"gamemode\":\""+escape(s.mode)+"\",\"tier\":\""+tier+"\",\"notes\":\""+escape(notes)+"\"}";
         ModeQueue q=queues.get(s.mode);if(q!=null)q.active=null;sessions.remove(tester.getUniqueId());
