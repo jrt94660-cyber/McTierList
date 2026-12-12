@@ -7,7 +7,7 @@ description: Crystal PvP tier testing integration
 commands:
   tiertest:
     description: Manage Crystal PvP tier test sessions
-    usage: /tiertest <start|submit|cancel|reload>
+    usage: /tiertest <request|queue|next|submit|cancel|reload>
     aliases: [ctest]
 permissions:
   mctierlist.test:
