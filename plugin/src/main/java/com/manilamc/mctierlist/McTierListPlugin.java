@@ -144,9 +144,11 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
 
     private void sendAssessment(Player tester,String body) {
         String base=getConfig().getString("api.base-url","").replaceAll("/+$","");String key=getConfig().getString("api.api-key","");
-        if(base.isBlank()||key.isBlank()||key.equals("CHANGE-ME")){tester.sendMessage(color("&cMcTierList API is not configured."));return;}
+        if(base.isBlank()){tester.sendMessage(color("&eNo website URL configured. Test completed, but the result was not synced online."));return;}
         try {
-            HttpRequest request=HttpRequest.newBuilder(URI.create(base+"/api/tests")).timeout(Duration.ofSeconds(10)).header("Content-Type","application/json").header("X-API-Key",key).POST(HttpRequest.BodyPublishers.ofString(body,StandardCharsets.UTF_8)).build();
+            HttpRequest.Builder builder=HttpRequest.newBuilder(URI.create(base+"/api/tests")).timeout(Duration.ofSeconds(10)).header("Content-Type","application/json");
+            if(!key.isBlank()&&!key.equals("CHANGE-ME")) builder.header("X-API-Key",key);
+            HttpRequest request=builder.POST(HttpRequest.BodyPublishers.ofString(body,StandardCharsets.UTF_8)).build();
             http.sendAsync(request,HttpResponse.BodyHandlers.ofString()).whenComplete((response,error)->getServer().getScheduler().runTask(this,()->{
                 if(!tester.isOnline())return;if(error!=null){tester.sendMessage(color("&cCould not reach McTierList API."));getLogger().warning("Assessment request failed: "+error.getMessage());}
                 else if(response.statusCode()==201)tester.sendMessage(color("&aAssessment submitted for admin review."));
