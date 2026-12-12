@@ -33,6 +33,7 @@ const DEFAULT_MODES={
  sword:{displayName:"Sword PvP",icon:"DIAMOND_SWORD",tiers:["HT1","LT1","HT2","LT2","HT3","LT3","HT4","LT4","HT5","LT5"]},
  axe:{displayName:"Axe PvP",icon:"NETHERITE_AXE",tiers:["HT1","LT1","HT2","LT2","HT3","LT3","HT4","LT4","HT5","LT5"]},
  mace:{displayName:"Mace PvP",icon:"MACE",tiers:["HT1","LT1","HT2","LT2","HT3","LT3","HT4","LT4","HT5","LT5"]},
+ spear:{displayName:"Spear PvP",icon:"SPEAR",tiers:["HT1","LT1","HT2","LT2","HT3","LT3","HT4","LT4","HT5","LT5"]},
  uhc:{displayName:"UHC",icon:"GOLDEN_APPLE",tiers:["HT1","LT1","HT2","LT2","HT3","LT3","HT4","LT4","HT5","LT5"]},
  netheritepot:{displayName:"Netherite Pot",icon:"NETHERITE_CHESTPLATE",tiers:["HT1","LT1","HT2","LT2","HT3","LT3","HT4","LT4","HT5","LT5"]},
  smp:{displayName:"SMP",icon:"DIAMOND_PICKAXE",tiers:["HT1","LT1","HT2","LT2","HT3","LT3","HT4","LT4","HT5","LT5"]},
