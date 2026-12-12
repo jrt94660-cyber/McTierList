@@ -1,12 +1,12 @@
 name: McTierList
-version: 1.0.0
+version: 1.1.0
 main: com.manilamc.mctierlist.McTierListPlugin
 api-version: '1.21'
 author: ManilaMC
-description: Crystal PvP tier testing integration
+description: Multi-gamemode Minecraft PvP tier testing integration
 commands:
   tiertest:
-    description: Manage Crystal PvP tier test sessions
+    description: Manage PvP tier test sessions
     usage: /tiertest <request|queue|next|submit|cancel|reload>
     aliases: [ctest]
 permissions:
