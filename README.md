@@ -30,7 +30,7 @@ Give the LuckPerms tester group access: /lp group tester permission set mctierli
 - /tiertest request [gamemode] — join that mode's FIFO queue; defaults to crystal.
 - /tiertest queue [gamemode] — view that mode's active test and waiting list.
 - /tiertest next <gamemode> — start the next online player in that mode's queue.
-- /tiertest submit <tier> [notes...] — submit the active test for admin review.
+- /tiertest submit <player> <tier> [notes...] — submit a result for the active player; the name must match the player currently being tested. — submit the active test for admin review.
 - /tiertest cancel — cancel your active test.
 - /tiertest reload — reload configuration (gamemode additions/removals require a restart).
 
