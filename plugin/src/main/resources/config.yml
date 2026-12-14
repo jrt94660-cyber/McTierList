@@ -1,7 +1,3 @@
-api:
-  base-url: "" # Required for online tier placeholders and website sync; use your hosted website URL.
-  api-key: "" # Optional: only needed if the website has API_KEY configured.
-
 testing:
   permission: "mctierlist.test"
   max-notes-length: 500

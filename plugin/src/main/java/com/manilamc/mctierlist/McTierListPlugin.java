@@ -1,6 +1,7 @@
 package com.manilamc.mctierlist;
 
 import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.inventory.Inventory;
@@ -20,12 +21,8 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
+import org.bukkit.configuration.file.YamlConfiguration;
+import java.io.File;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -33,26 +30,24 @@ public final class McTierListPlugin extends JavaPlugin implements Listener, Comm
     private final Map<String, ModeQueue> queues = new HashMap<>();
     private final Map<UUID, TestSession> sessions = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, String>> tierCache = new ConcurrentHashMap<>();
-    private final Map<UUID, Long> tierCacheRefreshAt = new ConcurrentHashMap<>();
-    private HttpClient http;
+    private File tiersFile;
+    private YamlConfiguration tiersData;
 
     @Override public void onEnable() {
         saveDefaultConfig();
-        http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+        loadLocalTiers();
         getServer().getPluginManager().registerEvents(this, this);
         Objects.requireNonNull(getCommand("tiertest")).setExecutor(this);
         Objects.requireNonNull(getCommand("tiertest")).setTabCompleter(new TierTestTabCompleter(this));
         for (String mode : getConfig().getConfigurationSection("gamemodes").getKeys(false)) queues.put(mode.toLowerCase(Locale.ROOT), new ModeQueue());
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             new TierPlaceholderExpansion(this).register();
-            getLogger().info("PlaceholderAPI expansion registered.");
-            if (getConfig().getString("api.base-url", "").isBlank()) getLogger().warning("api.base-url is empty. Tier placeholders require the hosted website URL and will otherwise be blank.");
-            getServer().getScheduler().runTaskTimer(this, () -> Bukkit.getOnlinePlayers().forEach(this::refreshTierCache), 20L, 1200L);
+            getLogger().info("PlaceholderAPI expansion registered using local tier storage.");
         }
         getLogger().info("McTierList enabled with " + queues.size() + " gamemodes.");
     }
 
-    @Override public void onDisable() { queues.clear(); sessions.clear(); }
+    @Override public void onDisable() { saveLocalTiers(); queues.clear(); sessions.clear(); }
 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0 || args[0].equalsIgnoreCase("menu")) {
@@ -73,6 +68,8 @@ public final class McTierListPlugin extends JavaPlugin implements Listener, Comm
             case "queue" -> { if (requireStaff(player)) showQueue(player, args.length > 1 ? args[1] : "crystal"); }
             case "next" -> { if (requireStaff(player)) { if (args.length < 2) player.sendMessage(color("&cUsage: /tiertest next <gamemode>")); else startNext(player, args[1]); } }
             case "submit" -> { if (requireStaff(player)) submitTest(player, args); }
+            case "set" -> { if (requireStaff(player)) setTierCommand(player, args); }
+            case "clear" -> { if (requireStaff(player)) clearTierCommand(player, args); }
             case "cancel" -> { if (requireStaff(player)) cancelTest(player); }
             default -> player.sendMessage(color("&cUsage: /tiertest [menu|add|queue|next|submit|cancel|reload]"));
         }
@@ -279,26 +276,60 @@ public final class McTierListPlugin extends JavaPlugin implements Listener, Comm
         String tier=args[2].toUpperCase(Locale.ROOT);if(!tiers.contains(tier)){tester.sendMessage(color("&cInvalid tier for "+modeLabel(s.mode)+". Allowed: "+String.join(", ",tiers)));return;}
         String notes=args.length>3?String.join(" ",Arrays.copyOfRange(args,3,args.length)):"";
         int max=Math.max(0,getConfig().getInt("testing.max-notes-length",500));if(notes.length()>max)notes=notes.substring(0,max);
-        String body="{\"player\":\""+escape(s.playerName)+"\",\"tester\":\""+escape(tester.getName())+"\",\"gamemode\":\""+escape(s.mode)+"\",\"tier\":\""+tier+"\",\"notes\":\""+escape(notes)+"\"}";
+        setLocalTier(s.playerId, s.mode, tier);
         ModeQueue q=queues.get(s.mode);if(q!=null)q.active=null;sessions.remove(tester.getUniqueId());
-        Player target=Bukkit.getPlayer(s.playerId);if(target!=null)target.sendMessage(color("&aYour "+modeLabel(s.mode)+" test is complete. Result pending admin review."));
-        tester.sendMessage(color("&eSubmitting "+modeLabel(s.mode)+" assessment..."));sendAssessment(tester,body);
+        Player target=Bukkit.getPlayer(s.playerId);if(target!=null)target.sendMessage(color("&aYour "+modeLabel(s.mode)+" tier is now &b"+tier+"&a."));
+        tester.sendMessage(color("&aSaved "+s.playerName+" tier locally: &b"+tier));
         if(q!=null)startNext(tester,s.mode);
     }
 
-    private void sendAssessment(Player tester,String body) {
-        String base=getConfig().getString("api.base-url","").replaceAll("/+$","");String key=getConfig().getString("api.api-key","");
-        if(base.isBlank()){tester.sendMessage(color("&eNo website URL configured. Test completed, but the result was not synced online."));return;}
-        try {
-            HttpRequest.Builder builder=HttpRequest.newBuilder(URI.create(base+"/api/tests")).timeout(Duration.ofSeconds(10)).header("Content-Type","application/json");
-            if(!key.isBlank()&&!key.equals("CHANGE-ME")) builder.header("X-API-Key",key);
-            HttpRequest request=builder.POST(HttpRequest.BodyPublishers.ofString(body,StandardCharsets.UTF_8)).build();
-            http.sendAsync(request,HttpResponse.BodyHandlers.ofString()).whenComplete((response,error)->getServer().getScheduler().runTask(this,()->{
-                if(!tester.isOnline())return;if(error!=null){tester.sendMessage(color("&cCould not reach McTierList API."));getLogger().warning("Assessment request failed: "+error.getMessage());}
-                else if(response.statusCode()==201)tester.sendMessage(color("&aAssessment submitted for admin review."));
-                else{tester.sendMessage(color("&cAPI rejected assessment (HTTP "+response.statusCode()+")."));getLogger().warning("API response: "+response.body());}
-            }));
-        } catch(IllegalArgumentException ex){tester.sendMessage(color("&cInvalid API URL in config."));}
+    private void setTierCommand(Player sender, String[] args) {
+        if (args.length < 4) { sender.sendMessage(color("&cUsage: /tiertest set <player> <gamemode> <tier>")); return; }
+        OfflinePlayer target = Bukkit.getOfflinePlayer(args[1]);
+        String mode = normalizeMode(args[2]);
+        if (!queues.containsKey(mode)) { sender.sendMessage(color("&cUnknown gamemode.")); return; }
+        String tier = args[3].toUpperCase(Locale.ROOT);
+        if (!getAllowedTiers(mode).contains(tier)) { sender.sendMessage(color("&cInvalid tier. Allowed: &f" + String.join(", ", getAllowedTiers(mode)))); return; }
+        setLocalTier(target.getUniqueId(), mode, tier);
+        sender.sendMessage(color("&aSet &f" + args[1] + "&a's " + modeLabel(mode) + " tier to &b" + tier + "&a."));
+    }
+
+    private void clearTierCommand(Player sender, String[] args) {
+        if (args.length < 3) { sender.sendMessage(color("&cUsage: /tiertest clear <player> <gamemode>")); return; }
+        OfflinePlayer target = Bukkit.getOfflinePlayer(args[1]);
+        String mode = normalizeMode(args[2]);
+        if (!queues.containsKey(mode)) { sender.sendMessage(color("&cUnknown gamemode.")); return; }
+        Map<String,String> values = new HashMap<>(tierCache.getOrDefault(target.getUniqueId(), Map.of()));
+        values.remove(mode); tierCache.put(target.getUniqueId(), Map.copyOf(values));
+        tiersData.set(target.getUniqueId() + "." + mode, null); saveLocalTiers();
+        sender.sendMessage(color("&aCleared &f" + args[1] + "&a's tier for " + modeLabel(mode) + "."));
+    }
+
+    private void loadLocalTiers() {
+        if (!getDataFolder().exists()) getDataFolder().mkdirs();
+        tiersFile = new File(getDataFolder(), "tiers.yml");
+        tiersData = YamlConfiguration.loadConfiguration(tiersFile);
+        for (String id : tiersData.getKeys(false)) try {
+            UUID uuid = UUID.fromString(id); Map<String,String> values = new HashMap<>();
+            var section = tiersData.getConfigurationSection(id);
+            if (section != null) for (String mode : section.getKeys(false)) {
+                String tier = section.getString(mode, "").toUpperCase(Locale.ROOT);
+                if (queues.containsKey(mode) && getAllowedTiers(mode).contains(tier)) values.put(mode, tier);
+            }
+            tierCache.put(uuid, Map.copyOf(values));
+        } catch (IllegalArgumentException ex) { getLogger().warning("Ignoring invalid UUID in tiers.yml: " + id); }
+    }
+
+    private void setLocalTier(UUID uuid, String mode, String tier) {
+        Map<String,String> values = new HashMap<>(tierCache.getOrDefault(uuid, Map.of()));
+        values.put(mode, tier); tierCache.put(uuid, Map.copyOf(values));
+        tiersData.set(uuid + "." + mode, tier); saveLocalTiers();
+    }
+
+    private void saveLocalTiers() {
+        if (tiersData == null || tiersFile == null) return;
+        try { tiersData.save(tiersFile); }
+        catch (java.io.IOException ex) { getLogger().severe("Could not save tiers.yml: " + ex.getMessage()); }
     }
 
     private void cancelTest(Player tester) {
@@ -308,9 +339,7 @@ public final class McTierListPlugin extends JavaPlugin implements Listener, Comm
         tester.sendMessage(color("&eTest cancelled."));if(q!=null)startNext(tester,s.mode);
     }
 
-    @EventHandler public void onJoin(PlayerJoinEvent event) {
-        if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) refreshTierCache(event.getPlayer());
-    }
+    @EventHandler public void onJoin(PlayerJoinEvent event) { }
 
     public String getCachedTier(UUID playerId, String gamemode) {
         return tierCache.getOrDefault(playerId, Map.of()).getOrDefault(normalizeMode(gamemode), "");
@@ -324,65 +353,8 @@ public final class McTierListPlugin extends JavaPlugin implements Listener, Comm
         return getConfig().getString("gamemodes." + gamemode.toLowerCase(Locale.ROOT) + ".display-name", gamemode);
     }
 
-    private void refreshTierCache(Player player) {
-        String base = getConfig().getString("api.base-url", "").replaceAll("/+$", "");
-        if (base.isBlank()) return;
-
-        UUID playerId = player.getUniqueId();
-        long now = System.currentTimeMillis();
-        Long previous = tierCacheRefreshAt.put(playerId, now);
-        if (previous != null && now - previous < 30_000L) return;
-
-        try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(base + "/api/players/" + player.getName()))
-                    .timeout(Duration.ofSeconds(8)).GET().build();
-            http.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).whenComplete((response, error) -> {
-                if (error != null) {
-                    getLogger().fine("Tier lookup failed for " + player.getName() + ": " + error.getMessage());
-                    return;
-                }
-                if (response.statusCode() == 404) {
-                    tierCache.remove(playerId);
-                    return;
-                }
-                if (response.statusCode() != 200) {
-                    getLogger().fine("Tier lookup returned HTTP " + response.statusCode() + " for " + player.getName());
-                    return;
-                }
-
-                Map<String, String> found = new HashMap<>();
-                java.util.regex.Matcher tiersArray = java.util.regex.Pattern
-                        .compile("\"tiers\"\\s*:\\s*\\[(.*?)\\]", java.util.regex.Pattern.DOTALL)
-                        .matcher(response.body());
-                if (tiersArray.find()) {
-                    java.util.regex.Matcher objects = java.util.regex.Pattern.compile("\\{([^{}]*)\\}").matcher(tiersArray.group(1));
-                    while (objects.find()) {
-                        String object = objects.group(1);
-                        java.util.regex.Matcher modeMatcher = java.util.regex.Pattern
-                                .compile("\"gamemode\"\\s*:\\s*\"([^\"]+)\"").matcher(object);
-                        java.util.regex.Matcher tierMatcher = java.util.regex.Pattern
-                                .compile("\"tier\"\\s*:\\s*\"([^\"]+)\"").matcher(object);
-                        if (modeMatcher.find() && tierMatcher.find()) {
-                            String mode = normalizeMode(modeMatcher.group(1));
-                            String tier = tierMatcher.group(1).toUpperCase(Locale.ROOT);
-                            if (queues.containsKey(mode) && getConfig().getStringList("gamemodes." + mode + ".allowed-tiers").contains(tier)) {
-                                found.put(mode, tier);
-                            }
-                        }
-                    }
-                }
-                // Replace even an empty result so removed tiers do not remain stale.
-                tierCache.put(playerId, Map.copyOf(found));
-            });
-        } catch (IllegalArgumentException ex) {
-            tierCacheRefreshAt.remove(playerId);
-            getLogger().warning("Invalid api.base-url; tier placeholders cannot be refreshed.");
-        }
-    }
-
     @EventHandler public void onQuit(PlayerQuitEvent event) {
         tierCache.remove(event.getPlayer().getUniqueId());
-        tierCacheRefreshAt.remove(event.getPlayer().getUniqueId());
         UUID id=event.getPlayer().getUniqueId();
         for(Map.Entry<String,ModeQueue> entry:queues.entrySet()){
             String mode=entry.getKey();ModeQueue q=entry.getValue();
