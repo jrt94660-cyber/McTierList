@@ -30,13 +30,12 @@ public final class TierTestTabCompleter implements TabCompleter {
 
         if (args.length == 2) {
             String subcommand = args[0].toLowerCase(Locale.ROOT);
-            if (subcommand.equals("queue") || subcommand.equals("add") || subcommand.equals("next")
-                    || (subcommand.equals("next") && sender instanceof Player player
-                    && plugin.canUseTesterCommands(player))) {
-                return matching(new ArrayList<>(plugin.getGamemodeIds()), args[1]);
-            }
             if (subcommand.equals("add") && sender instanceof Player player && plugin.canUseTesterCommands(player)) {
                 return matching(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), args[1]);
+            }
+            if ((subcommand.equals("queue") || subcommand.equals("next"))
+                    && sender instanceof Player player && plugin.canUseTesterCommands(player)) {
+                return matching(new ArrayList<>(plugin.getGamemodeIds()), args[1]);
             }
             if (subcommand.equals("submit") && sender instanceof Player player
                     && plugin.canUseTesterCommands(player)) {
