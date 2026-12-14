@@ -2,6 +2,12 @@ package com.manilamc.mctierlist;
 
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.Material;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
@@ -10,6 +16,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.net.URI;
@@ -32,6 +39,7 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
         saveDefaultConfig();
         http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
         getServer().getPluginManager().registerEvents(this, this);
+        Objects.requireNonNull(getCommand("tiertest")).setExecutor(this);
         Objects.requireNonNull(getCommand("tiertest")).setTabCompleter(new TierTestTabCompleter(this));
         for (String mode : getConfig().getConfigurationSection("gamemodes").getKeys(false)) queues.put(mode.toLowerCase(Locale.ROOT), new ModeQueue());
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
@@ -46,14 +54,9 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
     @Override public void onDisable() { queues.clear(); sessions.clear(); }
 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (args.length == 0) {
-            sender.sendMessage(color("&bMcTierList &7» &f/tiertest request [gamemode]"));
-            sender.sendMessage(color("&bMcTierList &7» &f/tiertest queue [gamemode]"));
-            if (sender.hasPermission(getTesterPermission())) {
-                sender.sendMessage(color("&bMcTierList &7» &f/tiertest next <gamemode>"));
-                sender.sendMessage(color("&bMcTierList &7» &f/tiertest submit <player> <tier> [notes...]"));
-                sender.sendMessage(color("&bMcTierList &7» &f/tiertest cancel"));
-            }
+        if (args.length == 0 || args[0].equalsIgnoreCase("menu")) {
+            if (!(sender instanceof Player player)) { sender.sendMessage("Only players can open the tier queue menu."); return true; }
+            openMainMenu(player);
             return true;
         }
         String sub = args[0].toLowerCase(Locale.ROOT);
@@ -65,18 +68,18 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
         }
         if (!(sender instanceof Player player)) { sender.sendMessage("Only players can use this command."); return true; }
         switch (sub) {
-            case "request" -> requestTest(player, args.length > 1 ? args[1] : "crystal");
-            case "queue" -> showQueue(player, args.length > 1 ? args[1] : "crystal");
-            case "next" -> { if (requireTester(player)) { if (args.length < 2) player.sendMessage(color("&cUsage: /tiertest next <gamemode>")); else startNext(player, args[1]); } }
-            case "submit" -> { if (requireTester(player)) submitTest(player, args); }
-            case "cancel" -> { if (requireTester(player)) cancelTest(player); }
-            default -> player.sendMessage(color("&cUsage: /tiertest <request|queue|next|submit|cancel|reload>"));
+            case "add" -> { if (requireStaff(player)) addPlayerToQueue(player, args); }
+            case "queue" -> { if (requireStaff(player)) showQueue(player, args.length > 1 ? args[1] : "crystal"); }
+            case "next" -> { if (requireStaff(player)) { if (args.length < 2) player.sendMessage(color("&cUsage: /tiertest next <gamemode>")); else startNext(player, args[1]); } }
+            case "submit" -> { if (requireStaff(player)) submitTest(player, args); }
+            case "cancel" -> { if (requireStaff(player)) cancelTest(player); }
+            default -> player.sendMessage(color("&cUsage: /tiertest [menu|add|queue|next|submit|cancel|reload]"));
         }
         return true;
     }
 
     private String getTesterPermission() { return getConfig().getString("testing.permission", "mctierlist.test"); }
-    public boolean canUseTesterCommands(Player player) { return player.hasPermission(getTesterPermission()); }
+    public boolean canUseTesterCommands(Player player) { return player.hasPermission(getTesterPermission()) || player.hasPermission("mctierlist.admin"); }
     public Set<String> getGamemodeIds() { return Collections.unmodifiableSet(queues.keySet()); }
     public String getActiveTestMode(Player player) {
         TestSession session = sessions.get(player.getUniqueId());
@@ -85,9 +88,10 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
     public List<String> getAllowedTiers(String mode) {
         return getConfig().getStringList("gamemodes." + normalizeMode(mode) + ".allowed-tiers");
     }
-    private boolean requireTester(Player p) {
-        if (p.hasPermission(getTesterPermission())) return true;
-        p.sendMessage(color("&cYou need tester permission to use that command.")); return false;
+    private boolean requireStaff(Player p) {
+        if (canUseTesterCommands(p)) return true;
+        p.sendMessage(color("&cOnly testers and staff can use that command."));
+        return false;
     }
     private String normalizeMode(String raw) { return raw.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_-]", ""); }
     private String modeLabel(String mode) { return getConfig().getString("gamemodes." + mode + ".display-name", mode); }
@@ -98,14 +102,41 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
         return q;
     }
 
-    private void requestTest(Player p, String rawMode) {
-        ModeQueue q = queue(rawMode, p); if (q == null) return;
-        String mode = normalizeMode(rawMode); UUID id = p.getUniqueId();
-        if (q.active != null && q.active.playerId.equals(id)) { p.sendMessage(color("&eYou are already being tested in " + modeLabel(mode) + ".")); return; }
-        if (q.queued.contains(id)) { p.sendMessage(color("&eAlready queued for " + modeLabel(mode) + ". Position: &f" + position(q,id))); return; }
-        q.waiting.addLast(new QueueEntry(id,p.getName())); q.queued.add(id);
-        p.sendMessage(color("&aJoined the " + modeLabel(mode) + " testing queue. Position: &f" + position(q,id)));
-        notifyQueuePositions(mode,q); notifyTesters(color("&b"+p.getName()+" &7joined the "+modeLabel(mode)+" queue."));
+    private void addPlayerToQueue(Player staff, String[] args) {
+        if (args.length < 2) {
+            staff.sendMessage(color("&cUsage: /tiertest add <player> [gamemode]"));
+            return;
+        }
+        Player target = Bukkit.getPlayerExact(args[1]);
+        if (target == null) {
+            staff.sendMessage(color("&cThat player must be online."));
+            return;
+        }
+        String mode = normalizeMode(args.length > 2 ? args[2] : "crystal");
+        ModeQueue q = queues.get(mode);
+        if (q == null) {
+            staff.sendMessage(color("&cUnknown gamemode. Available: &f" + String.join(", ", queues.keySet())));
+            return;
+        }
+        UUID id = target.getUniqueId();
+        for (Map.Entry<String, ModeQueue> entry : queues.entrySet()) {
+            ModeQueue existing = entry.getValue();
+            if (existing.active != null && existing.active.playerId.equals(id)) {
+                staff.sendMessage(color("&c" + target.getName() + " is already being tested in " + modeLabel(entry.getKey()) + "."));
+                return;
+            }
+            if (existing.queued.contains(id)) {
+                staff.sendMessage(color("&c" + target.getName() + " is already queued for " + modeLabel(entry.getKey()) + "."));
+                return;
+            }
+        }
+        q.waiting.addLast(new QueueEntry(id, target.getName()));
+        q.queued.add(id);
+        int pos = position(q, id);
+        staff.sendMessage(color("&aAdded &f" + target.getName() + " &ato the " + modeLabel(mode) + " queue. Position: &f" + pos));
+        target.sendMessage(color("&bA tester/staff member added you to the " + modeLabel(mode) + " tier-test queue. Position: &f" + pos));
+        notifyQueuePositions(mode, q);
+        notifyTesters(color("&b" + target.getName() + " &7was added to the " + modeLabel(mode) + " queue by &f" + staff.getName() + "&7."));
     }
 
     private void showQueue(Player viewer, String rawMode) {
@@ -116,6 +147,105 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
         if(q.waiting.isEmpty())viewer.sendMessage(color("&7No players waiting."));
         int i=1; for(QueueEntry e:q.waiting)viewer.sendMessage(color("&e"+(i++)+". &f"+e.playerName+(Bukkit.getPlayer(e.playerId)==null?" &c(offline - skipped next)":"")));
         viewer.sendMessage(color("&8&m-------------------------------"));
+    }
+
+    private void openMainMenu(Player viewer) {
+        MenuHolder holder = new MenuHolder(null);
+        Inventory inv = Bukkit.createInventory(holder, 54, color("&8McTierList &8» &bQueues"));
+        holder.inventory = inv;
+        int[] slots = {10, 12, 14, 16, 28, 30, 32, 34, 40};
+        int index = 0;
+        for (String mode : queues.keySet()) {
+            if (index >= slots.length) break;
+            ModeQueue q = queues.get(mode);
+            List<String> lore = new ArrayList<>();
+            lore.add(color("&7Active: &f" + (q.active == null ? "None" : q.active.playerName)));
+            lore.add(color("&7Waiting: &f" + q.waiting.size()));
+            lore.add(color("&eClick to view queue"));
+            inv.setItem(slots[index++], menuItem(getModeMaterial(mode), "&b" + modeLabel(mode), lore));
+        }
+        inv.setItem(49, menuItem(Material.BARRIER, "&cClose", List.of()));
+        viewer.openInventory(inv);
+    }
+
+    private void openQueueMenu(Player viewer, String mode) {
+        ModeQueue q = queues.get(mode);
+        if (q == null) return;
+        MenuHolder holder = new MenuHolder(mode);
+        Inventory inv = Bukkit.createInventory(holder, 54, color("&8Queue &8» &b" + modeLabel(mode)));
+        holder.inventory = inv;
+        inv.setItem(4, menuItem(Material.NETHER_STAR, "&aCurrently Testing",
+                q.active == null ? List.of(color("&7No active test.")) : List.of(
+                        color("&7Player: &f" + q.active.playerName),
+                        color("&7Tester: &f" + q.active.testerName))));
+        int[] slots = {10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43};
+        int i = 0;
+        for (QueueEntry entry : q.waiting) {
+            if (i >= slots.length) break;
+            ItemStack head = new ItemStack(Material.PLAYER_HEAD);
+            ItemMeta raw = head.getItemMeta();
+            if (raw instanceof SkullMeta skull) {
+                skull.setOwningPlayer(Bukkit.getOfflinePlayer(entry.playerId));
+                skull.setDisplayName(color("&e#" + (i + 1) + " &f" + entry.playerName));
+                skull.setLore(List.of(color("&7Position: &f" + (i + 1)), color("&7Waiting for " + modeLabel(mode))));
+                head.setItemMeta(skull);
+            } else {
+                head = menuItem(Material.PLAYER_HEAD, "&e#" + (i + 1) + " &f" + entry.playerName,
+                        List.of(color("&7Position: &f" + (i + 1))));
+            }
+            inv.setItem(slots[i++], head);
+        }
+        if (q.waiting.isEmpty()) inv.setItem(22, menuItem(Material.GRAY_DYE, "&7No players waiting", List.of()));
+        if (q.waiting.size() > slots.length) inv.setItem(46, menuItem(Material.PAPER, "&e+" + (q.waiting.size() - slots.length) + " more",
+                List.of(color("&7Only the first " + slots.length + " positions are shown."))));
+        inv.setItem(49, menuItem(Material.ARROW, "&eBack to gamemodes", List.of()));
+        inv.setItem(53, menuItem(Material.BARRIER, "&cClose", List.of()));
+        viewer.openInventory(inv);
+    }
+
+    private Material getModeMaterial(String mode) {
+        Material material = Material.matchMaterial(getModeItem(mode));
+        return material == null ? Material.PAPER : material;
+    }
+
+    private ItemStack menuItem(Material material, String name, List<String> lore) {
+        ItemStack item = new ItemStack(material);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(color(name));
+            meta.setLore(lore);
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    @EventHandler public void onMenuClick(InventoryClickEvent event) {
+        if (!(event.getWhoClicked() instanceof Player viewer)) return;
+        if (!(event.getInventory().getHolder() instanceof MenuHolder holder)) return;
+        event.setCancelled(true);
+        if (event.getClickedInventory() == null || event.getClickedInventory() != event.getView().getTopInventory()) return;
+        int slot = event.getRawSlot();
+        if (holder.mode == null) {
+            if (slot == 49) { viewer.closeInventory(); return; }
+            int[] slots = {10, 12, 14, 16, 28, 30, 32, 34, 40};
+            int index = -1;
+            for (int i = 0; i < slots.length; i++) if (slots[i] == slot) { index = i; break; }
+            if (index < 0) return;
+            int current = 0;
+            for (String mode : queues.keySet()) {
+                if (current++ == index) { openQueueMenu(viewer, mode); return; }
+            }
+        } else {
+            if (slot == 49) openMainMenu(viewer);
+            else if (slot == 53) viewer.closeInventory();
+        }
+    }
+
+    private static final class MenuHolder implements InventoryHolder {
+        private final String mode;
+        private Inventory inventory;
+        private MenuHolder(String mode) { this.mode = mode; }
+        @Override public Inventory getInventory() { return inventory; }
     }
 
     private int position(ModeQueue q, UUID id) { int i=1; for(QueueEntry e:q.waiting){if(e.playerId.equals(id))return i;i++;}return -1; }
