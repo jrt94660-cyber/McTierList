@@ -25,6 +25,27 @@ jobs:
           java-version: "21"
           cache: maven
 
+      # Use Google's Maven Central mirror to avoid intermittent HTTP 429
+      # responses from repo.maven.apache.org on hosted runners.
+      - name: Configure Maven Central mirror
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.m2"
+          cat > "$HOME/.m2/settings.xml" <<'EOF'
+          <settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
+                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
+            <mirrors>
+              <mirror>
+                <id>google-maven-central</id>
+                <name>Google-hosted Maven Central mirror</name>
+                <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+                <mirrorOf>central</mirrorOf>
+              </mirror>
+            </mirrors>
+          </settings>
+          EOF
+
       # Do not invoke the clean lifecycle here: the clean plugin is an
       # unnecessary extra download and was the request that hit Maven Central's
       # HTTP 429 rate limit. Retry transient repository throttling.
