@@ -17,15 +17,43 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
       - name: Set up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
           cache: maven
-      - name: Build plugin
+
+      # Do not invoke the clean lifecycle here: the clean plugin is an
+      # unnecessary extra download and was the request that hit Maven Central's
+      # HTTP 429 rate limit. Retry transient repository throttling.
+      - name: Build plugin (retry transient Maven errors)
         working-directory: plugin
-        run: mvn --batch-mode --no-transfer-progress clean package
+        shell: bash
+        run: |
+          set +e
+          for attempt in 1 2 3 4; do
+            echo "Maven build attempt ${attempt}/4"
+            mvn --batch-mode --no-transfer-progress -Dmaven.wagon.http.retryHandler.count=5 package
+            result=$?
+            if [ "$result" -eq 0 ]; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 4 ]; then
+              delay=$((attempt * 20))
+              echo "Build failed; waiting ${delay}s before retry."
+              sleep "$delay"
+            fi
+          done
+          exit "$result"
+
+      - name: Verify plugin JAR
+        shell: bash
+        run: |
+          test -s plugin/target/McTierList-1.5.0.jar
+          jar tf plugin/target/McTierList-1.5.0.jar | grep -q 'plugin.yml'
+
       - name: Upload plugin JAR
         uses: actions/upload-artifact@v4
         with:
