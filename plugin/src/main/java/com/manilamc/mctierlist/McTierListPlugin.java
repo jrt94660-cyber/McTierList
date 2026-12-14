@@ -25,6 +25,7 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
     private final Map<String, ModeQueue> queues = new HashMap<>();
     private final Map<UUID, TestSession> sessions = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, String>> tierCache = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> tierCacheRefreshAt = new ConcurrentHashMap<>();
     private HttpClient http;
 
     @Override public void onEnable() {
@@ -36,6 +37,7 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             new TierPlaceholderExpansion(this).register();
             getLogger().info("PlaceholderAPI expansion registered.");
+            if (getConfig().getString("api.base-url", "").isBlank()) getLogger().warning("api.base-url is empty. Tier placeholders require the hosted website URL and will otherwise be blank.");
             getServer().getScheduler().runTaskTimer(this, () -> Bukkit.getOnlinePlayers().forEach(this::refreshTierCache), 20L, 1200L);
         }
         getLogger().info("McTierList enabled with " + queues.size() + " gamemodes.");
@@ -180,7 +182,7 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
     }
 
     public String getCachedTier(UUID playerId, String gamemode) {
-        return tierCache.getOrDefault(playerId, Map.of()).getOrDefault(gamemode.toLowerCase(Locale.ROOT), "");
+        return tierCache.getOrDefault(playerId, Map.of()).getOrDefault(normalizeMode(gamemode), "");
     }
 
     public String getModeItem(String gamemode) {
@@ -194,21 +196,62 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
     private void refreshTierCache(Player player) {
         String base = getConfig().getString("api.base-url", "").replaceAll("/+$", "");
         if (base.isBlank()) return;
+
+        UUID playerId = player.getUniqueId();
+        long now = System.currentTimeMillis();
+        Long previous = tierCacheRefreshAt.put(playerId, now);
+        if (previous != null && now - previous < 30_000L) return;
+
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create(base + "/api/players/" + player.getName()))
                     .timeout(Duration.ofSeconds(8)).GET().build();
             http.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).whenComplete((response, error) -> {
-                if (error != null || response.statusCode() != 200) return;
+                if (error != null) {
+                    getLogger().fine("Tier lookup failed for " + player.getName() + ": " + error.getMessage());
+                    return;
+                }
+                if (response.statusCode() == 404) {
+                    tierCache.remove(playerId);
+                    return;
+                }
+                if (response.statusCode() != 200) {
+                    getLogger().fine("Tier lookup returned HTTP " + response.statusCode() + " for " + player.getName());
+                    return;
+                }
+
                 Map<String, String> found = new HashMap<>();
-                java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\\{[^{}]*?\"gamemode\"\\s*:\\s*\"([^\"]+)\"[^{}]*?\"tier\"\\s*:\\s*\"([^\"]+)\"[^{}]*?}").matcher(response.body());
-                while (matcher.find()) found.put(matcher.group(1).toLowerCase(Locale.ROOT), matcher.group(2).toUpperCase(Locale.ROOT));
-                if (!found.isEmpty()) tierCache.put(player.getUniqueId(), Map.copyOf(found));
+                java.util.regex.Matcher tiersArray = java.util.regex.Pattern
+                        .compile("\"tiers\"\\s*:\\s*\\[(.*?)\\]", java.util.regex.Pattern.DOTALL)
+                        .matcher(response.body());
+                if (tiersArray.find()) {
+                    java.util.regex.Matcher objects = java.util.regex.Pattern.compile("\\{([^{}]*)\\}").matcher(tiersArray.group(1));
+                    while (objects.find()) {
+                        String object = objects.group(1);
+                        java.util.regex.Matcher modeMatcher = java.util.regex.Pattern
+                                .compile("\"gamemode\"\\s*:\\s*\"([^\"]+)\"").matcher(object);
+                        java.util.regex.Matcher tierMatcher = java.util.regex.Pattern
+                                .compile("\"tier\"\\s*:\\s*\"([^\"]+)\"").matcher(object);
+                        if (modeMatcher.find() && tierMatcher.find()) {
+                            String mode = normalizeMode(modeMatcher.group(1));
+                            String tier = tierMatcher.group(1).toUpperCase(Locale.ROOT);
+                            if (queues.containsKey(mode) && getConfig().getStringList("gamemodes." + mode + ".allowed-tiers").contains(tier)) {
+                                found.put(mode, tier);
+                            }
+                        }
+                    }
+                }
+                // Replace even an empty result so removed tiers do not remain stale.
+                tierCache.put(playerId, Map.copyOf(found));
             });
-        } catch (IllegalArgumentException ignored) { }
+        } catch (IllegalArgumentException ex) {
+            tierCacheRefreshAt.remove(playerId);
+            getLogger().warning("Invalid api.base-url; tier placeholders cannot be refreshed.");
+        }
     }
 
     @EventHandler public void onQuit(PlayerQuitEvent event) {
         tierCache.remove(event.getPlayer().getUniqueId());
+        tierCacheRefreshAt.remove(event.getPlayer().getUniqueId());
         UUID id=event.getPlayer().getUniqueId();
         for(Map.Entry<String,ModeQueue> entry:queues.entrySet()){
             String mode=entry.getKey();ModeQueue q=entry.getValue();
