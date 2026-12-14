@@ -51,13 +51,13 @@ jobs:
       - name: Verify plugin JAR
         shell: bash
         run: |
-          test -s plugin/target/McTierList-1.5.0.jar
-          jar tf plugin/target/McTierList-1.5.0.jar | grep -q 'plugin.yml'
+          test -s plugin/target/McTierList-1.5.1.jar
+          jar tf plugin/target/McTierList-1.5.1.jar | grep -q 'plugin.yml'
 
       - name: Upload plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: McTierList-1.5.0
-          path: plugin/target/McTierList-1.5.0.jar
+          name: McTierList-1.5.1
+          path: plugin/target/McTierList-1.5.1.jar
           if-no-files-found: error
           retention-days: 30

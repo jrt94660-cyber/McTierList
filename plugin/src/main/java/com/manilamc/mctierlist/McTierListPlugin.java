@@ -35,11 +35,15 @@ public final class McTierListPlugin extends JavaPlugin implements Listener, Comm
 
     @Override public void onEnable() {
         saveDefaultConfig();
-        loadLocalTiers();
         getServer().getPluginManager().registerEvents(this, this);
         Objects.requireNonNull(getCommand("tiertest")).setExecutor(this);
         Objects.requireNonNull(getCommand("tiertest")).setTabCompleter(new TierTestTabCompleter(this));
-        for (String mode : getConfig().getConfigurationSection("gamemodes").getKeys(false)) queues.put(mode.toLowerCase(Locale.ROOT), new ModeQueue());
+        var gamemodes = getConfig().getConfigurationSection("gamemodes");
+        if (gamemodes != null) {
+            for (String mode : gamemodes.getKeys(false)) queues.put(mode.toLowerCase(Locale.ROOT), new ModeQueue());
+        }
+        // Load tiers only after gamemodes are registered; otherwise valid saved modes are discarded.
+        loadLocalTiers();
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             new TierPlaceholderExpansion(this).register();
             getLogger().info("PlaceholderAPI expansion registered using local tier storage.");
@@ -354,7 +358,7 @@ public final class McTierListPlugin extends JavaPlugin implements Listener, Comm
     }
 
     @EventHandler public void onQuit(PlayerQuitEvent event) {
-        tierCache.remove(event.getPlayer().getUniqueId());
+        // Keep tierCache populated across player sessions; tiers are persistent player data.
         UUID id=event.getPlayer().getUniqueId();
         for(Map.Entry<String,ModeQueue> entry:queues.entrySet()){
             String mode=entry.getKey();ModeQueue q=entry.getValue();
