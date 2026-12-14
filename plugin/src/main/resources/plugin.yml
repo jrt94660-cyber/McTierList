@@ -1,5 +1,5 @@
 name: McTierList
-version: 1.3.1
+version: 1.4.0
 main: com.manilamc.mctierlist.McTierListPlugin
 api-version: '1.21'
 author: ManilaMC
@@ -7,12 +7,12 @@ description: Multi-gamemode Minecraft PvP tier testing integration
 softdepend: [PlaceholderAPI]
 commands:
   tiertest:
-    description: Manage PvP tier test sessions
-    usage: /tiertest <request|queue|next|submit|cancel|reload>
+    description: View tier queues and manage PvP tier test sessions
+    usage: /tiertest [menu|add|queue|next|submit|cancel|reload]
     aliases: [ctest]
 permissions:
   mctierlist.test:
-    description: Allows a tester to conduct and submit tier tests
+    description: Allows testers to add players and manage tier tests
     default: op
   mctierlist.admin:
     description: Allows McTierList configuration reload
