@@ -7,7 +7,7 @@ testing:
   max-notes-length: 500
 
 # Each gamemode has an independent queue, active test, tier ladder, and leaderboard.
-# Add or remove entries here. Keys are used in /tiertest request <gamemode>.
+# Add or remove entries here. Keys are used in /tiertest add <player> <gamemode>.
 gamemodes:
   crystal:
     display-name: "Crystal PvP"
