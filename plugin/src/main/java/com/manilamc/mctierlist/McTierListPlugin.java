@@ -9,6 +9,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
@@ -28,7 +29,7 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-public final class McTierListPlugin extends JavaPlugin implements Listener {
+public final class McTierListPlugin extends JavaPlugin implements Listener, CommandExecutor {
     private final Map<String, ModeQueue> queues = new HashMap<>();
     private final Map<UUID, TestSession> sessions = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, String>> tierCache = new ConcurrentHashMap<>();
@@ -252,7 +253,7 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
     private void notifyQueuePositions(String mode, ModeQueue q) {
         int i=1; for(QueueEntry e:q.waiting){Player p=Bukkit.getPlayer(e.playerId);if(p!=null)p.sendMessage(color("&e"+modeLabel(mode)+" queue position: &f"+i));i++;}
     }
-    private void notifyTesters(String message) { for(Player p:Bukkit.getOnlinePlayers())if(p.hasPermission(getTesterPermission()))p.sendMessage(message); }
+    private void notifyTesters(String message) { for(Player p:Bukkit.getOnlinePlayers())if(canUseTesterCommands(p))p.sendMessage(message); }
 
     private void startNext(Player tester, String rawMode) {
         ModeQueue q=queue(rawMode,tester);if(q==null)return;String mode=normalizeMode(rawMode);
