@@ -4,6 +4,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -30,6 +31,7 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
         saveDefaultConfig();
         http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
         getServer().getPluginManager().registerEvents(this, this);
+        Objects.requireNonNull(getCommand("tiertest")).setTabCompleter(new TierTestTabCompleter(this));
         for (String mode : getConfig().getConfigurationSection("gamemodes").getKeys(false)) queues.put(mode.toLowerCase(Locale.ROOT), new ModeQueue());
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             new TierPlaceholderExpansion(this).register();
@@ -72,6 +74,15 @@ public final class McTierListPlugin extends JavaPlugin implements Listener {
     }
 
     private String getTesterPermission() { return getConfig().getString("testing.permission", "mctierlist.test"); }
+    public boolean canUseTesterCommands(Player player) { return player.hasPermission(getTesterPermission()); }
+    public Set<String> getGamemodeIds() { return Collections.unmodifiableSet(queues.keySet()); }
+    public String getActiveTestMode(Player player) {
+        TestSession session = sessions.get(player.getUniqueId());
+        return session == null ? null : session.mode;
+    }
+    public List<String> getAllowedTiers(String mode) {
+        return getConfig().getStringList("gamemodes." + normalizeMode(mode) + ".allowed-tiers");
+    }
     private boolean requireTester(Player p) {
         if (p.hasPermission(getTesterPermission())) return true;
         p.sendMessage(color("&cYou need tester permission to use that command.")); return false;
